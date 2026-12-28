@@ -11,6 +11,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/db/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
+      - ./infra/db/002-v2-multitenant-trips-ops.sql:/docker-entrypoint-initdb.d/002-v2-multitenant-trips-ops.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U fleetcore -d fleetcore"]
       interval: 5s
@@ -159,6 +160,58 @@ services:
     ports:
       - "8085:8085"
 
+  trips-service:
+    build:
+      context: .
+      dockerfile: infra/docker/service.Dockerfile
+      args:
+        SERVICE: trips-service
+    environment:
+      DATABASE_URL: postgres://fleetcore:fleetcore_dev@postgres:5432/fleetcore
+      TRIPS_SERVICE_PORT: 8086
+      S3_ENDPOINT: http://minio:9000
+      S3_PUBLIC_ENDPOINT: http://localhost:9000
+      S3_REGION: us-east-1
+      S3_BUCKET_DOCUMENTS: fleet-core-documents
+      S3_ACCESS_KEY: fleetcore
+      S3_SECRET_KEY: fleetcore_minio_secret
+      S3_FORCE_PATH_STYLE: "true"
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-fleet-core-super-secret-key-2026}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    ports:
+      - "8086:8086"
+
+  ops-service:
+    build:
+      context: .
+      dockerfile: infra/docker/service.Dockerfile
+      args:
+        SERVICE: ops-service
+    environment:
+      DATABASE_URL: postgres://fleetcore:fleetcore_dev@postgres:5432/fleetcore
+      OPS_SERVICE_PORT: 8087
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-fleet-core-super-secret-key-2026}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8087:8087"
+
+  jenkins:
+    image: jenkins/jenkins:lts-alpine
+    profiles: ["ops"]
+    container_name: fleetcore-jenkins
+    ports:
+      - "8090:8080"
+      - "50000:50000"
+    volumes:
+      - jenkinsdata:/var/jenkins_home
+      - ./infra/jenkins:/var/jenkins_jobs:ro
+
   gateway:
     build:
       context: .
@@ -172,12 +225,16 @@ services:
       DOCUMENT_SERVICE_URL: http://document-service:8083
       CONFIG_SERVICE_URL: http://config-service:8084
       REMINDER_SERVICE_URL: http://reminder-service:8085
+      TRIPS_SERVICE_URL: http://trips-service:8086
+      OPS_SERVICE_URL: http://ops-service:8087
     depends_on:
       - auth-service
       - fleet-service
       - document-service
       - config-service
       - reminder-service
+      - trips-service
+      - ops-service
     ports:
       - "8080:8080"
 
@@ -195,3 +252,4 @@ services:
 volumes:
   pgdata:
   miniodata:
+  jenkinsdata:

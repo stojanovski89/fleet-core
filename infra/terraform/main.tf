@@ -28,6 +28,26 @@ variable "db_password" {
   sensitive = true
 }
 
+variable "db_instance_class" {
+  type    = string
+  default = "db.t4g.medium"
+}
+
+variable "db_allocated_storage" {
+  type    = number
+  default = 50
+}
+
+variable "ecs_task_memory" {
+  type    = number
+  default = 1024
+}
+
+variable "ecs_task_cpu" {
+  type    = number
+  default = 512
+}
+
 provider "aws" {
   region = var.aws_region
 }
@@ -107,9 +127,9 @@ resource "aws_db_instance" "postgres" {
   identifier             = "${var.project_name}-${var.environment}-db"
   engine                 = "postgres"
   engine_version         = "16.3"
-  instance_class         = "db.t4g.medium"
-  allocated_storage      = 50
-  max_allocated_storage  = 250
+  instance_class         = var.db_instance_class
+  allocated_storage      = var.db_allocated_storage
+  max_allocated_storage  = 500
   storage_encrypted      = true
   db_name                = "fleetcore"
   username               = "fleetcore"

@@ -13,6 +13,8 @@ const SERVICES = {
   documents: process.env.DOCUMENT_SERVICE_URL || 'http://localhost:8083',
   config: process.env.CONFIG_SERVICE_URL || 'http://localhost:8084',
   reminders: process.env.REMINDER_SERVICE_URL || 'http://localhost:8085',
+  trips: process.env.TRIPS_SERVICE_URL || 'http://localhost:8086',
+  ops: process.env.OPS_SERVICE_URL || 'http://localhost:8087',
 };
 
 // Aggregated health check for Admin Portal & AWS ALB target group
@@ -51,6 +53,8 @@ app.use(createProxyMiddleware({ pathFilter: '/api/sync', target: SERVICES.docume
 app.use(createProxyMiddleware({ pathFilter: '/api/config', target: SERVICES.config, changeOrigin: true }));
 app.use(createProxyMiddleware({ pathFilter: '/api/modules', target: SERVICES.config, changeOrigin: true }));
 app.use(createProxyMiddleware({ pathFilter: '/api/reminders', target: SERVICES.reminders, changeOrigin: true }));
+app.use(createProxyMiddleware({ pathFilter: '/api/trips', target: SERVICES.trips, changeOrigin: true }));
+app.use(createProxyMiddleware({ pathFilter: '/api/ops', target: SERVICES.ops, changeOrigin: true }));
 
 app.listen(PORT, () => {
   console.log(`[gateway] Fleet Core API Gateway listening on :${PORT}`);

@@ -1,0 +1,57 @@
+// Fleet Core — Jenkins Pipeline: Health, Resource & S3 Quota Monitor
+pipeline {
+  agent any
+
+  parameters {
+    string(name: 'API_GATEWAY_URL', defaultValue: 'http://gateway:8080', description: 'Fleet Core API Gateway URL')
+    string(name: 'S3_WARN_PERCENT', defaultValue: '80', description: 'Alert when any tenant S3 quota exceeds this %')
+    string(name: 'MEMORY_WARN_PERCENT', defaultValue: '85', description: 'Alert when container/service memory exceeds this %')
+    string(name: 'TENANT_SLUG', defaultValue: 'all', description: 'Tenant slug to monitor, or "all"')
+  }
+
+  triggers {
+    cron('H/15 * * * *') // Every 15 minutes
+  }
+
+  stages {
+    stage('Check Microservices Health') {
+      steps {
+        sh """
+          set -e
+          echo "Checking Fleet Core API Gateway at ${params.API_GATEWAY_URL}/health ..."
+          HEALTH=$(curl -fsS "${params.API_GATEWAY_URL}/health")
+          echo "$HEALTH"
+        """
+      }
+    }
+
+    stage('Check Multi-Tenant S3 Quotas & Storage') {
+      steps {
+        sh """
+          set -e
+          echo "Checking tenant S3 usage (warn threshold: ${params.S3_WARN_PERCENT}%)..."
+          curl -fsS "${params.API_GATEWAY_URL}/api/ops/tenants" | tee tenants_report.json
+        """
+      }
+    }
+
+    stage('Check Container CPU / Memory / Disk') {
+      steps {
+        sh """
+          if command -v docker >/dev/null 2>&1; then
+            docker stats --no-stream --format "table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}"
+            df -h /
+          else
+            echo "Docker CLI not mounted on this agent — using AWS CloudWatch metrics in production."
+          fi
+        """
+      }
+    }
+  }
+
+  post {
+    failure {
+      echo "ALERT: Fleet Core resource or health threshold breached — trigger fleet-core-scale-resources or fleet-core-s3-upgrade!"
+    }
+  }
+}

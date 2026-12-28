@@ -1,0 +1,34 @@
+// Fleet Core — Jenkins Pipeline: Upgrade Client S3 Storage Quota & Tiering
+pipeline {
+  agent any
+
+  parameters {
+    string(name: 'TENANT_SLUG', defaultValue: 'fleet-core-express', description: 'Client/fleet slug whose S3 space to upgrade')
+    string(name: 'NEW_S3_QUOTA_GB', defaultValue: '250', description: 'New S3 storage quota in GB (per-tenant isolated prefix)')
+    choice(name: 'STORAGE_CLASS', choices: ['INTELLIGENT_TIERING', 'STANDARD', 'STANDARD_IA'], description: 'AWS S3 lifecycle storage class')
+    booleanParam(name: 'ENABLE_VERSIONING', defaultValue: true, description: 'Keep S3 object versioning enabled for audit compliance')
+    string(name: 'API_GATEWAY_URL', defaultValue: 'http://gateway:8080', description: 'Gateway URL')
+  }
+
+  stages {
+    stage('Upgrade Tenant S3 Quota') {
+      steps {
+        sh """
+          set -e
+          echo "Upgrading S3 prefix quota for tenant=${params.TENANT_SLUG} to ${params.NEW_S3_QUOTA_GB} GB (${params.STORAGE_CLASS})"
+          curl -fsS -X PUT "${params.API_GATEWAY_URL}/api/ops/tenants/${params.TENANT_SLUG}/s3-quota" \
+            -H "Content-Type: application/json" \
+            -d '{"s3QuotaGb":${params.NEW_S3_QUOTA_GB},"storageClass":"${params.STORAGE_CLASS}","versioning":${params.ENABLE_VERSIONING},"triggeredBy":"jenkins"}'
+        """
+      }
+    }
+
+    stage('Recalculate Live S3 Usage') {
+      steps {
+        sh """
+          curl -fsS -X POST "${params.API_GATEWAY_URL}/api/ops/tenants/${params.TENANT_SLUG}/s3-recalc"
+        """
+      }
+    }
+  }
+}

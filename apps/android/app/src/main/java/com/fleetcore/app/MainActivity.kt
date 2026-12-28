@@ -8,11 +8,24 @@ import android.net.NetworkCapabilities
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FolderCopy
+import androidx.compose.material.icons.outlined.Route
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
@@ -27,6 +40,7 @@ import com.fleetcore.app.ui.screens.DocumentViewerScreen
 import com.fleetcore.app.ui.screens.InspectionModeScreen
 import com.fleetcore.app.ui.screens.LoginScreen
 import com.fleetcore.app.ui.screens.PermitBookHomeScreen
+import com.fleetcore.app.ui.screens.TripsAndBolScreen
 import com.fleetcore.app.ui.screens.TruckSelectorScreen
 import com.fleetcore.app.ui.theme.FleetCoreTheme
 import kotlinx.coroutines.launch
@@ -98,20 +112,46 @@ class MainActivity : FragmentActivity() {
 
                     composable("home") {
                         val unit = repo.authStore.selectedUnitNumber ?: "1001"
-                        PermitBookHomeScreen(
-                            repo = repo,
-                            unitNumber = unit,
-                            isOnline = isOnline,
-                            onChangeTruck = { navController.navigate("trucks") },
-                            onOpenInspectionMode = { navController.navigate("inspection") },
-                            onOpenDocument = { id -> navController.navigate("viewer/$id") },
-                            onSignOut = {
-                                repo.authStore.clearSession()
-                                navController.navigate("login") {
-                                    popUpTo(0) { inclusive = true }
+                        var selectedTab by remember { mutableIntStateOf(0) }
+                        Scaffold(
+                            bottomBar = {
+                                NavigationBar(containerColor = Color(0xFF0A1222)) {
+                                    NavigationBarItem(
+                                        selected = selectedTab == 0,
+                                        onClick = { selectedTab = 0 },
+                                        icon = { Icon(Icons.Outlined.FolderCopy, contentDescription = "Permits") },
+                                        label = { Text("Permits") }
+                                    )
+                                    NavigationBarItem(
+                                        selected = selectedTab == 1,
+                                        onClick = { selectedTab = 1 },
+                                        icon = { Icon(Icons.Outlined.Route, contentDescription = "Trips & BOL") },
+                                        label = { Text("Trips & BOL") }
+                                    )
                                 }
                             }
-                        )
+                        ) { innerPadding ->
+                            Box(Modifier.padding(innerPadding)) {
+                                if (selectedTab == 0) {
+                                    PermitBookHomeScreen(
+                                        repo = repo,
+                                        unitNumber = unit,
+                                        isOnline = isOnline,
+                                        onChangeTruck = { navController.navigate("trucks") },
+                                        onOpenInspectionMode = { navController.navigate("inspection") },
+                                        onOpenDocument = { id -> navController.navigate("viewer/$id") },
+                                        onSignOut = {
+                                            repo.authStore.clearSession()
+                                            navController.navigate("login") {
+                                                popUpTo(0) { inclusive = true }
+                                            }
+                                        }
+                                    )
+                                } else {
+                                    TripsAndBolScreen(unitNumber = unit)
+                                }
+                            }
+                        }
                     }
 
                     composable("inspection") {

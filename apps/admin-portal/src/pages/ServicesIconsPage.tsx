@@ -105,8 +105,8 @@ export function ServicesIconsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">Services & Icons Builder</h1>
-        <p className="text-sm text-slate-500 mt-1">
+        <h1 className="text-2xl font-bold text-white">Services & Icons Builder</h1>
+        <p className="text-sm text-slate-400 mt-1">
           Add custom permit services, insurance categories, and icons. Changes push directly to the Android app — no APK rebuild needed.
         </p>
       </div>
@@ -120,8 +120,8 @@ export function ServicesIconsPage() {
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         {/* Builder Form */}
         <form onSubmit={handleCreate} className="card p-6 xl:col-span-2 space-y-5">
-          <h2 className="font-semibold text-slate-900 flex items-center gap-2">
-            <Plus className="w-4 h-4 text-blue-600" />
+          <h2 className="font-semibold text-white flex items-center gap-2">
+            <Plus className="w-4 h-4 text-cyan-400" />
             Add New Compliance Service / App Option
           </h2>
 
@@ -301,13 +301,13 @@ export function ServicesIconsPage() {
 
       {/* Existing Services Grid */}
       <div className="card p-6">
-        <h2 className="font-semibold text-slate-900 mb-4">Active Services ({modules.length})</h2>
+        <h2 className="font-semibold text-white mb-4">Active Services ({modules.length})</h2>
         {loading ? (
-          <div className="text-sm text-slate-500">Loading services...</div>
+          <div className="text-sm text-slate-400">Loading services...</div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {modules.map((m) => (
-              <div key={m.id} className="rounded-xl border border-slate-200 p-4 flex items-start gap-3.5 bg-slate-50/40">
+              <div key={m.id} className="rounded-xl border border-white/10 p-4 flex items-start gap-3.5 bg-white/5">
                 <div
                   className="w-11 h-11 rounded-xl flex items-center justify-center text-white shrink-0"
                   style={{ backgroundColor: m.colorHex }}
@@ -315,17 +315,17 @@ export function ServicesIconsPage() {
                   <DynamicIcon iconKey={m.iconKey} customIconUrl={m.customIconUrl} className="w-5 h-5" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="font-semibold text-sm text-slate-900 truncate">{m.name}</div>
-                  <div className="text-xs text-slate-500 mt-0.5 line-clamp-1">{m.description || m.category}</div>
+                  <div className="font-semibold text-sm text-white truncate">{m.name}</div>
+                  <div className="text-xs text-slate-400 mt-0.5 line-clamp-1">{m.description || m.category}</div>
                   <div className="flex items-center gap-2 mt-2 flex-wrap">
-                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-700 capitalize">
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/10 text-slate-300 capitalize">
                       {m.scope}
                     </span>
-                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300">
                       {m.documentCount ?? 0} docs
                     </span>
                     {m.isRequired && (
-                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300">
                         Required
                       </span>
                     )}

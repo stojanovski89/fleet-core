@@ -121,13 +121,121 @@ export interface MobileSyncPayload {
   organization: {
     id: string;
     name: string;
+    slug?: string;
     primaryColor: string;
     accentColor: string;
     logoUrl?: string | null;
+    enablePermitBook?: boolean;
+    enableTripsBol?: boolean;
+    geofenceRadiusMiles?: number;
+    geofenceDwellMinutes?: number;
+    geofenceCheckoutDebounceMinutes?: number;
+    geofenceBatteryMode?: 'balanced' | 'low_power' | 'high_accuracy';
   };
   modules: ServiceModuleDTO[];
   vehicles: VehicleDTO[];
   documents: DocumentDTO[];
+}
+
+export type PayModel = 'per_mile' | 'percent_of_load' | 'flat';
+
+export type TripStatus =
+  | 'planned'
+  | 'assigned'
+  | 'en_route_pickup'
+  | 'at_pickup'
+  | 'in_transit'
+  | 'at_delivery'
+  | 'delivered'
+  | 'completed'
+  | 'cancelled';
+
+export interface TenantDTO {
+  id: string;
+  name: string;
+  slug: string;
+  primaryColor: string;
+  accentColor: string;
+  s3Prefix: string;
+  s3QuotaGb: number;
+  s3UsedBytes: number;
+  serviceTier: 'shared' | 'dedicated';
+  memoryLimitMb: number;
+  cpuLimitMillicores: number;
+  enablePermitBook: boolean;
+  enableTripsBol: boolean;
+  geofenceRadiusMiles: number;
+  geofenceDwellMinutes: number;
+  geofenceCheckoutDebounceMinutes: number;
+  geofenceBatteryMode: 'balanced' | 'low_power' | 'high_accuracy';
+  vehicleCount?: number;
+  tripCount?: number;
+  documentCount?: number;
+}
+
+export interface TripDTO {
+  id: string;
+  orgId: string;
+  loadNumber: string;
+  referenceNumber?: string | null;
+  customerName?: string | null;
+  status: TripStatus;
+  vehicleId?: string | null;
+  unitNumber?: string | null;
+  driverEmail?: string | null;
+  driverName?: string | null;
+  pickupName: string;
+  pickupAddress: string;
+  pickupLat?: number | null;
+  pickupLng?: number | null;
+  pickupScheduledAt?: string | null;
+  deliveryName: string;
+  deliveryAddress: string;
+  deliveryLat?: number | null;
+  deliveryLng?: number | null;
+  deliveryScheduledAt?: string | null;
+  routeMiles: number;
+  bonusMiles: number;
+  bonusReason?: string | null;
+  payModel: PayModel;
+  ratePerMile: number;
+  loadRevenue: number;
+  driverPercent: number;
+  flatRate: number;
+  accessorialPay: number;
+  totalDriverPay: number;
+  pickupCheckinAt?: string | null;
+  pickupCheckoutAt?: string | null;
+  pickupCheckinSource?: string | null;
+  deliveryCheckinAt?: string | null;
+  deliveryCheckoutAt?: string | null;
+  deliveryCheckinSource?: string | null;
+  detentionMinutes: number;
+  bolCount?: number;
+  notes?: string | null;
+  completedAt?: string | null;
+  updatedAt: string;
+}
+
+export function calculateDriverPay(input: {
+  payModel: PayModel;
+  routeMiles: number;
+  bonusMiles: number;
+  ratePerMile: number;
+  loadRevenue: number;
+  driverPercent: number;
+  flatRate: number;
+  accessorialPay: number;
+}): number {
+  let base = 0;
+  if (input.payModel === 'per_mile') {
+    base = (input.routeMiles + input.bonusMiles) * input.ratePerMile;
+  } else if (input.payModel === 'percent_of_load') {
+    base = (input.loadRevenue * input.driverPercent) / 100;
+  } else {
+    base = input.flatRate;
+  }
+  return Math.round((base + input.accessorialPay) * 100) / 100;
 }
 
 export const BUILTIN_ICON_KEYS = [

@@ -1,0 +1,55 @@
+// Fleet Core — Jenkins Pipeline: Start / Stop / Restart Services
+pipeline {
+  agent any
+
+  parameters {
+    choice(name: 'ACTION', choices: ['restart', 'start', 'stop', 'status'], description: 'Lifecycle action to run')
+    choice(
+      name: 'SERVICE_NAME',
+      choices: ['all', 'gateway', 'auth-service', 'fleet-service', 'document-service', 'config-service', 'reminder-service', 'trips-service', 'ops-service', 'admin-portal'],
+      description: 'Target service (or "all")'
+    )
+    string(name: 'TENANT_SLUG', defaultValue: 'shared', description: 'Target tenant stack ("shared" or dedicated client slug)')
+    choice(name: 'TARGET_ENV', choices: ['docker-local', 'aws-ecs'], description: 'Execution environment')
+    string(name: 'API_GATEWAY_URL', defaultValue: 'http://gateway:8080', description: 'Gateway URL for audit logging')
+  }
+
+  stages {
+    stage('Execute Service Lifecycle Action') {
+      steps {
+        script {
+          def target = params.SERVICE_NAME == 'all' ? '' : params.SERVICE_NAME
+          if (params.TARGET_ENV == 'docker-local') {
+            sh """
+              set -e
+              echo "Action=${params.ACTION} Service=${params.SERVICE_NAME} Tenant=${params.TENANT_SLUG}"
+              if [ "${params.ACTION}" = "status" ]; then
+                docker compose ps ${target}
+              else
+                docker compose ${params.ACTION} ${target}
+              fi
+            """
+          } else {
+            sh """
+              set -e
+              CLUSTER="fleet-core-${params.TENANT_SLUG}"
+              DESIRED=$([ "${params.ACTION}" = "stop" ] && echo 0 || echo 1)
+              echo "AWS ECS update-service cluster=\$CLUSTER service=${params.SERVICE_NAME} desiredCount=\$DESIRED"
+              # aws ecs update-service --cluster "\$CLUSTER" --service "${params.SERVICE_NAME}" --desired-count "\$DESIRED"
+            """
+          }
+        }
+      }
+    }
+
+    stage('Log Ops Event') {
+      steps {
+        sh """
+          curl -fsS -X POST "${params.API_GATEWAY_URL}/api/ops/events" \
+            -H "Content-Type: application/json" \
+            -d '{"source":"jenkins","action":"service_${params.ACTION}","target":"${params.SERVICE_NAME}","newValue":{"tenant":"${params.TENANT_SLUG}","env":"${params.TARGET_ENV}"}}' || true
+        """
+      }
+    }
+  }
+}

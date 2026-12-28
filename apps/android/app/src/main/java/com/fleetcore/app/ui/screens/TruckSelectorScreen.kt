@@ -112,7 +112,7 @@ fun TruckSelectorScreen(
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = if (isSelected) Color(0xFFEFF6FF) else Color.White
+                            containerColor = if (isSelected) Color(0xFF132544) else Color(0xFF0E1525)
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -127,13 +127,13 @@ fun TruckSelectorScreen(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (isSelected) FleetCobalt else Color(0xFFF1F5F9),
+                                color = if (isSelected) FleetCobalt else Color(0xFF1E293B),
                                 modifier = Modifier.size(44.dp)
                             ) {
                                 Icon(
                                     Icons.Outlined.LocalShipping,
                                     contentDescription = null,
-                                    tint = if (isSelected) Color.White else FleetNavy,
+                                    tint = Color.White,
                                     modifier = Modifier.padding(10.dp)
                                 )
                             }
@@ -143,17 +143,17 @@ fun TruckSelectorScreen(
                                     text = "Unit #${v.unitNumber}",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 16.sp,
-                                    color = FleetNavy
+                                    color = Color.White
                                 )
                                 Text(
                                     text = listOfNotNull(v.modelYear?.toString(), v.make, v.model).joinToString(" ").ifBlank { "Commercial Tractor" },
                                     fontSize = 13.sp,
-                                    color = Color(0xFF475569)
+                                    color = Color(0xFFCBD5E1)
                                 )
                                 Text(
                                     text = "${v.plateState ?: ""} ${v.plateNumber ?: ""} • ${v.terminal ?: "Fleet"}",
                                     fontSize = 11.sp,
-                                    color = Color(0xFF64748B)
+                                    color = Color(0xFF94A3B8)
                                 )
                             }
                             if (isSelected) {

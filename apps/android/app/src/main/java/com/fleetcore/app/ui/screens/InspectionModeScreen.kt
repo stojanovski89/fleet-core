@@ -119,7 +119,7 @@ fun InspectionModeScreen(
                 }
                 Card(
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1525)),
                     modifier = Modifier.fillMaxWidth().clickable { onOpenDocument(doc.id) }
                 ) {
                     Row(
@@ -141,18 +141,18 @@ fun InspectionModeScreen(
                         }
                         Spacer(Modifier.size(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(doc.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = FleetNavy)
+                            Text(doc.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
                             Text(
                                 text = "${doc.unitNumber?.let { "Unit #$it" } ?: "Fleet-Wide"} • Exp: ${doc.expirationDate ?: "No Expiry"}",
                                 fontSize = 12.sp,
-                                color = Color(0xFF475569)
+                                color = Color(0xFF94A3B8)
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Outlined.OfflinePin, contentDescription = null, tint = FleetEmerald, modifier = Modifier.size(13.dp))
                                 Spacer(Modifier.size(4.dp))
                                 Text("Cached Offline", fontSize = 11.sp, color = FleetEmerald)
                                 Spacer(Modifier.size(8.dp))
-                                Surface(shape = RoundedCornerShape(50), color = statusColor.copy(alpha = 0.12f)) {
+                                Surface(shape = RoundedCornerShape(50), color = statusColor.copy(alpha = 0.16f)) {
                                     Text(
                                         text = doc.expiryStatus.replace("_", " ").uppercase(),
                                         color = statusColor,
@@ -164,7 +164,7 @@ fun InspectionModeScreen(
                             }
                         }
                         IconButton(onClick = { shareDocumentPdf(context, doc) }) {
-                            Icon(Icons.Outlined.Share, contentDescription = "Share / Email", tint = FleetNavy)
+                            Icon(Icons.Outlined.Share, contentDescription = "Share / Email", tint = Color(0xFFCBD5E1))
                         }
                     }
                 }

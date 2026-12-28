@@ -284,7 +284,14 @@ app.delete('/api/documents/:id', async (req, res) => {
 // full vehicle list (1,000+ truck numbers for offline selector), and documents for the selected unit (+ fleet-wide).
 app.get('/api/sync/bundle', async (req, res) => {
   const orgRes = await query(
-    `SELECT id, name, primary_color AS "primaryColor", accent_color AS "accentColor", logo_url AS "logoUrl"
+    `SELECT id, name, slug, primary_color AS "primaryColor", accent_color AS "accentColor",
+            logo_url AS "logoUrl",
+            COALESCE(enable_permit_book, TRUE) AS "enablePermitBook",
+            COALESCE(enable_trips_bol, TRUE) AS "enableTripsBol",
+            COALESCE(geofence_radius_miles, 0.5)::float AS "geofenceRadiusMiles",
+            COALESCE(geofence_dwell_minutes, 5)::int AS "geofenceDwellMinutes",
+            COALESCE(geofence_checkout_debounce_minutes, 3)::int AS "geofenceCheckoutDebounceMinutes",
+            COALESCE(geofence_battery_mode, 'balanced') AS "geofenceBatteryMode"
      FROM organizations LIMIT 1`,
   );
   if (!orgRes.rowCount) {

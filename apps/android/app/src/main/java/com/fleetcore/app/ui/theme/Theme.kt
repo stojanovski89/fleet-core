@@ -1,27 +1,29 @@
 package com.fleetcore.app.ui.theme
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val FleetNavy = Color(0xFF0B1220)
-val FleetNavyLight = Color(0xFF131E35)
+val FleetNavy = Color(0xFF070B14)
+val FleetNavyLight = Color(0xFF0E1525)
+val FleetCardBorder = Color(0xFF1F2B44)
 val FleetCobalt = Color(0xFF2563EB)
-val FleetSurface = Color(0xFFF4F6FA)
-val FleetEmerald = Color(0xFF059669)
-val FleetAmber = Color(0xFFD97706)
-val FleetCrimson = Color(0xFFDC2626)
+val FleetCyan = Color(0xFF06B6D4)
+val FleetSurface = Color(0xFF070B14)
+val FleetEmerald = Color(0xFF10B981)
+val FleetAmber = Color(0xFFF59E0B)
+val FleetCrimson = Color(0xFFEF4444)
 
-private val FleetCoreColorScheme = lightColorScheme(
+private val FleetCoreColorScheme = darkColorScheme(
     primary = FleetCobalt,
     onPrimary = Color.White,
-    secondary = FleetNavy,
-    onSecondary = Color.White,
+    secondary = FleetCyan,
+    onSecondary = Color(0xFF04101A),
     background = FleetSurface,
-    surface = Color.White,
-    onBackground = FleetNavy,
-    onSurface = FleetNavy,
+    surface = FleetNavyLight,
+    onBackground = Color(0xFFE2E8F0),
+    onSurface = Color(0xFFE2E8F0),
     error = FleetCrimson
 )
 

@@ -11,8 +11,8 @@ import androidx.compose.material.icons.outlined.LocalShipping
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Radio
-import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Scale
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Thermostat
@@ -41,7 +41,7 @@ fun iconVectorForKey(key: String): ImageVector = when (key) {
     "wrench" -> Icons.Outlined.Build
     "globe" -> Icons.Outlined.Public
     "radio" -> Icons.Outlined.Radio
-    "receipt" -> Icons.Outlined.ReceiptLong
+    "receipt" -> Icons.AutoMirrored.Outlined.ReceiptLong
     "lock" -> Icons.Outlined.Lock
     "thermometer" -> Icons.Outlined.Thermostat
     "leaf" -> Icons.Outlined.Spa

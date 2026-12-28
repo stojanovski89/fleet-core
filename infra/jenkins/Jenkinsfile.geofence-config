@@ -1,0 +1,37 @@
+// Fleet Core — Jenkins Pipeline: Reconfigure Auto Check-In / Check-Out Geofence
+pipeline {
+  agent any
+
+  parameters {
+    string(name: 'TENANT_SLUG', defaultValue: 'fleet-core-express', description: 'Client/fleet slug (or "all")')
+    string(name: 'GEOFENCE_RADIUS_MILES', defaultValue: '0.5', description: 'Distance from shipper/receiver to trigger enter (miles, e.g. 0.5)')
+    string(name: 'DWELL_WAIT_MINUTES', defaultValue: '5', description: 'Minimum wait inside radius before auto check-in (prevents drive-by false check-ins)')
+    string(name: 'CHECKOUT_DEBOUNCE_MINUTES', defaultValue: '3', description: 'Minutes outside radius before confirming auto check-out')
+    choice(name: 'BATTERY_MODE', choices: ['balanced', 'low_power', 'high_accuracy'], description: 'Android battery optimization profile')
+    string(name: 'API_GATEWAY_URL', defaultValue: 'http://gateway:8080', description: 'Gateway URL')
+  }
+
+  stages {
+    stage('Validate Geofence Parameters') {
+      steps {
+        sh """
+          echo "Validating radius=${params.GEOFENCE_RADIUS_MILES}mi, dwell=${params.DWELL_WAIT_MINUTES}min, checkoutDebounce=${params.CHECKOUT_DEBOUNCE_MINUTES}min, mode=${params.BATTERY_MODE}"
+          test ${params.DWELL_WAIT_MINUTES} -ge 1 || (echo "DWELL_WAIT_MINUTES must be >= 1" && exit 1)
+          test ${params.CHECKOUT_DEBOUNCE_MINUTES} -ge 1 || (echo "CHECKOUT_DEBOUNCE_MINUTES must be >= 1" && exit 1)
+        """
+      }
+    }
+
+    stage('Push Live Geofence Config to Backend') {
+      steps {
+        sh """
+          set -e
+          curl -fsS -X PUT "${params.API_GATEWAY_URL}/api/ops/tenants/${params.TENANT_SLUG}/geofence" \
+            -H "Content-Type: application/json" \
+            -d '{"geofenceRadiusMiles":${params.GEOFENCE_RADIUS_MILES},"geofenceDwellMinutes":${params.DWELL_WAIT_MINUTES},"geofenceCheckoutDebounceMinutes":${params.CHECKOUT_DEBOUNCE_MINUTES},"geofenceBatteryMode":"${params.BATTERY_MODE}","triggeredBy":"jenkins"}'
+          echo "Updated! Android devices automatically apply new geofence thresholds on next sync."
+        """
+      }
+    }
+  }
+}

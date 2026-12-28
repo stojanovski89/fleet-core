@@ -42,8 +42,8 @@ export function RemindersPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Expiration Reminders & Alerts</h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <h1 className="text-2xl font-bold text-white">Expiration Reminders & Alerts</h1>
+          <p className="text-sm text-slate-400 mt-1">
             Automated daily cloud scanner checks all 1,000+ trucks for expiring permits, insurance, and inspections.
           </p>
         </div>
@@ -108,9 +108,9 @@ export function RemindersPage() {
       </div>
 
       {/* Alert Feed */}
-      <div className="card divide-y divide-slate-100">
+      <div className="card divide-y divide-white/5">
         {alerts.length === 0 ? (
-          <div className="p-10 text-center text-sm text-slate-500">
+          <div className="p-10 text-center text-sm text-slate-400">
             No alerts yet. Click <strong>Run Expiration Scan Now</strong> to check all documents.
           </div>
         ) : (
@@ -118,13 +118,13 @@ export function RemindersPage() {
             <div key={a.id} className="p-4 flex items-start justify-between gap-4">
               <div className="flex items-start gap-3">
                 {a.severity === 'expired' ? (
-                  <XCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                  <XCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
                 ) : (
-                  <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+                  <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
                 )}
                 <div>
-                  <div className="text-sm font-semibold text-slate-900">{a.title}</div>
-                  <div className="text-xs text-slate-600 mt-0.5">{a.message}</div>
+                  <div className="text-sm font-semibold text-white">{a.title}</div>
+                  <div className="text-xs text-slate-400 mt-0.5">{a.message}</div>
                   <div className="flex items-center gap-2 mt-1.5 text-[11px] text-slate-400">
                     <span className="uppercase">{a.channel}</span>
                     <span>•</span>
