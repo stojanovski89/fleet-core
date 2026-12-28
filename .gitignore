@@ -1,0 +1,38 @@
+# Environment & Secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.jks
+*.keystore
+
+# Node / Web
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+npm-debug.log*
+
+# Android / Gradle
+apps/android/.gradle/
+apps/android/local.properties
+apps/android/build/
+apps/android/app/build/
+apps/android/.idea/
+*.apk
+*.aab
+*.iml
+
+# Terraform
+infra/terraform/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+
+# OS / Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

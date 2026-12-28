@@ -1,0 +1,27 @@
+{
+  "name": "fleet-core",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Fleet Core — Multi-service cloud digital permit book, dynamic service/icon admin portal, expiration reminder engine, and offline-first Android app",
+  "workspaces": [
+    "packages/*",
+    "services/*",
+    "apps/admin-portal"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "dev:gateway": "npm run dev --workspace=@fleet-core/gateway",
+    "dev:auth": "npm run dev --workspace=@fleet-core/auth-service",
+    "dev:fleet": "npm run dev --workspace=@fleet-core/fleet-service",
+    "dev:documents": "npm run dev --workspace=@fleet-core/document-service",
+    "dev:config": "npm run dev --workspace=@fleet-core/config-service",
+    "dev:reminders": "npm run dev --workspace=@fleet-core/reminder-service",
+    "dev:admin": "npm run dev --workspace=@fleet-core/admin-portal",
+    "seed": "npx tsx scripts/seed.ts",
+    "docker:up": "docker compose up --build",
+    "docker:down": "docker compose down -v"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
