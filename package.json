@@ -1,12 +1,13 @@
 {
-  "name": "fleet-core",
+  "name": "stonebridge-one",
   "private": true,
-  "version": "1.0.0",
-  "description": "Fleet Core — Multi-service cloud digital permit book, dynamic service/icon admin portal, expiration reminder engine, and offline-first Android app",
+  "version": "3.0.0",
+  "description": "stoneBridgeOne — Unified multi-tenant platform hosting Permit Vault and Drop Bridge with isolated per-client containers, custom domains, TOTP MFA, and stoneBridgeOne Control",
   "workspaces": [
     "packages/*",
     "services/*",
-    "apps/admin-portal"
+    "apps/admin-portal",
+    "apps/client-portal"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
@@ -16,8 +17,12 @@
     "dev:documents": "npm run dev --workspace=@fleet-core/document-service",
     "dev:config": "npm run dev --workspace=@fleet-core/config-service",
     "dev:reminders": "npm run dev --workspace=@fleet-core/reminder-service",
-    "dev:admin": "npm run dev --workspace=@fleet-core/admin-portal",
+    "dev:trips": "npm run dev --workspace=@fleet-core/trips-service",
+    "dev:ops": "npm run dev --workspace=@fleet-core/ops-service",
+    "dev:control": "npm run dev --workspace=@fleet-core/admin-portal",
+    "dev:portal": "npm run dev --workspace=@stonebridge/client-portal",
     "seed": "npx tsx scripts/seed.ts",
+    "seed:v2": "npx tsx scripts/seed-v2.ts",
     "docker:up": "docker compose up --build",
     "docker:down": "docker compose down -v"
   },

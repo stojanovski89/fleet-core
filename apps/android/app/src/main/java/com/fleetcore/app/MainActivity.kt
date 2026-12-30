@@ -112,27 +112,33 @@ class MainActivity : FragmentActivity() {
 
                     composable("home") {
                         val unit = repo.authStore.selectedUnitNumber ?: "1001"
-                        var selectedTab by remember { mutableIntStateOf(0) }
+                        val hasPermitVault = repo.authStore.enablePermitVault
+                        val hasDropBridge = repo.authStore.enableDropBridge
+                        var selectedTab by remember { mutableIntStateOf(if (hasPermitVault) 0 else 1) }
+
                         Scaffold(
                             bottomBar = {
-                                NavigationBar(containerColor = Color(0xFF0A1222)) {
-                                    NavigationBarItem(
-                                        selected = selectedTab == 0,
-                                        onClick = { selectedTab = 0 },
-                                        icon = { Icon(Icons.Outlined.FolderCopy, contentDescription = "Permits") },
-                                        label = { Text("Permits") }
-                                    )
-                                    NavigationBarItem(
-                                        selected = selectedTab == 1,
-                                        onClick = { selectedTab = 1 },
-                                        icon = { Icon(Icons.Outlined.Route, contentDescription = "Trips & BOL") },
-                                        label = { Text("Trips & BOL") }
-                                    )
+                                // Dynamically show ONLY the apps enabled for this client in stoneBridgeOne!
+                                if (hasPermitVault && hasDropBridge) {
+                                    NavigationBar(containerColor = Color(0xFF0A1222)) {
+                                        NavigationBarItem(
+                                            selected = selectedTab == 0,
+                                            onClick = { selectedTab = 0 },
+                                            icon = { Icon(Icons.Outlined.FolderCopy, contentDescription = "Permit Vault") },
+                                            label = { Text("Permit Vault") }
+                                        )
+                                        NavigationBarItem(
+                                            selected = selectedTab == 1,
+                                            onClick = { selectedTab = 1 },
+                                            icon = { Icon(Icons.Outlined.Route, contentDescription = "Drop Bridge") },
+                                            label = { Text("Drop Bridge") }
+                                        )
+                                    }
                                 }
                             }
                         ) { innerPadding ->
                             Box(Modifier.padding(innerPadding)) {
-                                if (selectedTab == 0) {
+                                if (selectedTab == 0 && hasPermitVault) {
                                     PermitBookHomeScreen(
                                         repo = repo,
                                         unitNumber = unit,
@@ -187,7 +193,7 @@ class MainActivity : FragmentActivity() {
 
     private fun handleOidcCallback(intent: Intent?) {
         val uri = intent?.data ?: return
-        if (uri.scheme == "fleetcore" && uri.host == "auth" && uri.path?.startsWith("/callback") == true) {
+        if ((uri.scheme == "stonebridgeone" || uri.scheme == "fleetcore") && uri.host == "auth" && uri.path?.startsWith("/callback") == true) {
             val code = uri.getQueryParameter("code") ?: return
             lifecycleScope.launch {
                 repo.loginWithSso("cognito", "", "", authorizationCode = code)
@@ -207,8 +213,8 @@ class MainActivity : FragmentActivity() {
             }
         )
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock Fleet Core Offline")
-            .setSubtitle("Verify your identity to access cached permits")
+            .setTitle("Unlock stoneBridgeOne Offline")
+            .setSubtitle("Verify your identity to access cached Permit Vault & Drop Bridge data")
             .setNegativeButtonText("Use PIN")
             .build()
         prompt.authenticate(info)

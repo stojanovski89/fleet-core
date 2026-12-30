@@ -11,10 +11,10 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
 /**
- * Hardware-backed encrypted store holding:
- * - Online SSO access token & 30-day offline credential bundle
- * - Salted PBKDF2-HMAC-SHA256 hash of driver's offline PIN
- * - Last selected truck number, sync timestamp, and API endpoint
+ * stoneBridgeOne Hardware-backed Encrypted Auth Store:
+ * - Online RS256 access token & 30-day offline credential bundle
+ * - Custom client domain binding & live app entitlements (Permit Vault / Drop Bridge)
+ * - OWASP-hardened 600,000-iteration PBKDF2-HMAC-SHA256 offline PIN with brute-force lockout & wipe
  */
 class SecureAuthStore(context: Context) {
     private val prefs: SharedPreferences
@@ -25,7 +25,7 @@ class SecureAuthStore(context: Context) {
             .build()
         prefs = EncryptedSharedPreferences.create(
             context,
-            "fleet_core_secure_auth",
+            "sb1_secure_auth",
             masterKey,
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
@@ -38,6 +38,18 @@ class SecureAuthStore(context: Context) {
             val normalized = if (value.endsWith("/")) value else "$value/"
             prefs.edit().putString("api_base_url", normalized).apply()
         }
+
+    var tenantDomain: String
+        get() = prefs.getString("tenant_domain", "express.stonebridgeone.local") ?: "express.stonebridgeone.local"
+        set(value) = prefs.edit().putString("tenant_domain", value.trim().lowercase()).apply()
+
+    var enablePermitVault: Boolean
+        get() = prefs.getBoolean("enable_permit_vault", true)
+        set(value) = prefs.edit().putBoolean("enable_permit_vault", value).apply()
+
+    var enableDropBridge: Boolean
+        get() = prefs.getBoolean("enable_drop_bridge", true)
+        set(value) = prefs.edit().putBoolean("enable_drop_bridge", value).apply()
 
     var accessToken: String?
         get() = prefs.getString("access_token", null)
@@ -71,10 +83,16 @@ class SecureAuthStore(context: Context) {
         get() = prefs.getBoolean("biometric_enabled", false)
         set(value) = prefs.edit().putBoolean("biometric_enabled", value).apply()
 
+    fun isPinLockedOut(): Boolean {
+        val until = prefs.getLong("pin_locked_until_ms", 0L)
+        return System.currentTimeMillis() < until
+    }
+
     fun hasValidOfflineSession(): Boolean {
         return !offlineToken.isNullOrBlank() &&
             !userEmail.isNullOrBlank() &&
-            System.currentTimeMillis() < offlineExpiresAtMs
+            System.currentTimeMillis() < offlineExpiresAtMs &&
+            !isPinLockedOut()
     }
 
     fun hasOfflinePin(): Boolean = !prefs.getString("pin_hash", null).isNullOrBlank()
@@ -93,6 +111,8 @@ class SecureAuthStore(context: Context) {
             .putLong("offline_expires_at_ms", expiresMs)
             .putString("user_email", email)
             .putString("user_full_name", fullName)
+            .putInt("pin_failed_attempts", 0)
+            .putLong("pin_locked_until_ms", 0L)
             .apply()
     }
 
@@ -102,19 +122,35 @@ class SecureAuthStore(context: Context) {
         prefs.edit()
             .putString("pin_salt", Base64.encodeToString(salt, Base64.NO_WRAP))
             .putString("pin_hash", Base64.encodeToString(hash, Base64.NO_WRAP))
+            .putInt("pin_failed_attempts", 0)
+            .putLong("pin_locked_until_ms", 0L)
             .apply()
     }
 
     fun verifyOfflinePin(pin: String): Boolean {
+        if (isPinLockedOut()) return false
         val saltB64 = prefs.getString("pin_salt", null) ?: return false
         val expectedB64 = prefs.getString("pin_hash", null) ?: return false
         val salt = Base64.decode(saltB64, Base64.NO_WRAP)
         val actual = pbkdf2(pin, salt)
         val expected = Base64.decode(expectedB64, Base64.NO_WRAP)
-        if (actual.size != expected.size) return false
-        var diff = 0
-        for (i in actual.indices) diff = diff or (actual[i].toInt() xor expected[i].toInt())
-        return diff == 0
+        var diff = if (actual.size == expected.size) 0 else 1
+        for (i in actual.indices) {
+            if (i < expected.size) diff = diff or (actual[i].toInt() xor expected[i].toInt())
+        }
+        if (diff == 0) {
+            prefs.edit().putInt("pin_failed_attempts", 0).putLong("pin_locked_until_ms", 0L).apply()
+            return true
+        }
+        val attempts = prefs.getInt("pin_failed_attempts", 0) + 1
+        if (attempts >= 10) {
+            // Wipe offline session after 10 consecutive failed PIN guesses
+            clearSession()
+            return false
+        }
+        val lockMs = if (attempts >= 5) System.currentTimeMillis() + 5L * 60L * 1000L else 0L
+        prefs.edit().putInt("pin_failed_attempts", attempts).putLong("pin_locked_until_ms", lockMs).apply()
+        return false
     }
 
     fun clearSession() {
@@ -122,11 +158,13 @@ class SecureAuthStore(context: Context) {
             .remove("access_token")
             .remove("offline_token")
             .remove("offline_expires_at_ms")
+            .remove("pin_failed_attempts")
+            .remove("pin_locked_until_ms")
             .apply()
     }
 
     private fun pbkdf2(pin: String, salt: ByteArray): ByteArray {
-        val spec = PBEKeySpec(pin.toCharArray(), salt, 12000, 256)
+        val spec = PBEKeySpec(pin.toCharArray(), salt, 600_000, 256)
         return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
     }
 }

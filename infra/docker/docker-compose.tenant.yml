@@ -1,0 +1,208 @@
+# stoneBridgeOne — Per-Client Isolated Container Stack Template (Zero Shared Blast Radius)
+#
+# Every client runs in their own isolated Docker project (`-p sb1-<slug>`), isolated bridge
+# network (`sb1-net-<slug>`), dedicated PostgreSQL instance, and ONLY the app container profiles
+# they purchased (`--profile drop-bridge` and/or `--profile permit-vault`).
+#
+# Example 1 — Client bought Drop Bridge ONLY (Permit Vault containers are NOT started):
+#   TENANT_SLUG=apex-freight TENANT_DOMAIN=portal.apexfreight.local TENANT_GATEWAY_PORT=8180 \
+#     docker compose -p sb1-apex-freight -f infra/docker/docker-compose.tenant.yml --profile drop-bridge up -d
+#
+# Example 2 — Client later buys Permit Vault too (zero impact on any other client):
+#   TENANT_SLUG=apex-freight TENANT_DOMAIN=portal.apexfreight.local TENANT_GATEWAY_PORT=8180 \
+#     docker compose -p sb1-apex-freight -f infra/docker/docker-compose.tenant.yml --profile drop-bridge --profile permit-vault up -d
+
+networks:
+  tenant_net:
+    name: sb1-net-${TENANT_SLUG:?TENANT_SLUG is required}
+    driver: bridge
+
+volumes:
+  tenant_pgdata:
+    name: sb1-pg-${TENANT_SLUG:?TENANT_SLUG is required}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks: [tenant_net]
+    mem_limit: ${TENANT_DB_MEMORY_MB:-512}m
+    cpus: "${TENANT_DB_CPUS:-0.5}"
+    environment:
+      POSTGRES_USER: sb1_${TENANT_SLUG}
+      POSTGRES_PASSWORD: ${TENANT_DB_PASSWORD:?TENANT_DB_PASSWORD is required}
+      POSTGRES_DB: sb1_${TENANT_SLUG}
+    volumes:
+      - tenant_pgdata:/var/lib/postgresql/data
+      - ../db/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
+      - ../db/002-v2-multitenant-trips-ops.sql:/docker-entrypoint-initdb.d/002-v2-multitenant-trips-ops.sql:ro
+      - ../db/003-stonebridge-one-security.sql:/docker-entrypoint-initdb.d/003-stonebridge-one-security.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sb1_${TENANT_SLUG} -d sb1_${TENANT_SLUG}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  auth-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args:
+        SERVICE: auth-service
+    restart: unless-stopped
+    networks: [tenant_net]
+    mem_limit: ${TENANT_MEMORY_MB:-512}m
+    cpus: "${TENANT_CPUS:-0.5}"
+    environment:
+      DATABASE_URL: postgres://sb1_${TENANT_SLUG}:${TENANT_DB_PASSWORD}@postgres:5432/sb1_${TENANT_SLUG}
+      AUTH_SERVICE_PORT: 8081
+      AUTH_MODE: ${AUTH_MODE:-oidc}
+      JWT_ISSUER: stoneBridgeOne:${TENANT_SLUG}
+      JWT_PRIVATE_KEY: ${TENANT_JWT_PRIVATE_KEY:-}
+      JWT_PUBLIC_KEY: ${TENANT_JWT_PUBLIC_KEY:-}
+      INTERNAL_SIGNING_SECRET: ${TENANT_INTERNAL_SECRET:?TENANT_INTERNAL_SECRET is required}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # APP 1: Permit Vault (ONLY started when `--profile permit-vault` is activated by Jenkins!)
+  fleet-service:
+    profiles: ["permit-vault"]
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args:
+        SERVICE: fleet-service
+    restart: unless-stopped
+    networks: [tenant_net]
+    mem_limit: ${TENANT_MEMORY_MB:-512}m
+    cpus: "${TENANT_CPUS:-0.5}"
+    environment:
+      DATABASE_URL: postgres://sb1_${TENANT_SLUG}:${TENANT_DB_PASSWORD}@postgres:5432/sb1_${TENANT_SLUG}
+      FLEET_SERVICE_PORT: 8082
+      INTERNAL_SIGNING_SECRET: ${TENANT_INTERNAL_SECRET}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  document-service:
+    profiles: ["permit-vault"]
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args:
+        SERVICE: document-service
+    restart: unless-stopped
+    networks: [tenant_net]
+    mem_limit: ${TENANT_MEMORY_MB:-512}m
+    cpus: "${TENANT_CPUS:-0.5}"
+    environment:
+      DATABASE_URL: postgres://sb1_${TENANT_SLUG}:${TENANT_DB_PASSWORD}@postgres:5432/sb1_${TENANT_SLUG}
+      DOCUMENT_SERVICE_PORT: 8083
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://host.docker.internal:9000}
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET_DOCUMENTS: ${S3_BUCKET_DOCUMENTS:-fleet-core-documents}
+      S3_ACCESS_KEY: ${TENANT_S3_ACCESS_KEY:-fleetcore}
+      S3_SECRET_KEY: ${TENANT_S3_SECRET_KEY:-fleetcore_minio_secret}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      INTERNAL_SIGNING_SECRET: ${TENANT_INTERNAL_SECRET}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  config-service:
+    profiles: ["permit-vault"]
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args:
+        SERVICE: config-service
+    restart: unless-stopped
+    networks: [tenant_net]
+    mem_limit: 256m
+    cpus: "0.25"
+    environment:
+      DATABASE_URL: postgres://sb1_${TENANT_SLUG}:${TENANT_DB_PASSWORD}@postgres:5432/sb1_${TENANT_SLUG}
+      CONFIG_SERVICE_PORT: 8084
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://host.docker.internal:9000}
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+      S3_BUCKET_ICONS: ${S3_BUCKET_ICONS:-fleet-core-icons}
+      S3_ACCESS_KEY: ${TENANT_S3_ACCESS_KEY:-fleetcore}
+      S3_SECRET_KEY: ${TENANT_S3_SECRET_KEY:-fleetcore_minio_secret}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      INTERNAL_SIGNING_SECRET: ${TENANT_INTERNAL_SECRET}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  reminder-service:
+    profiles: ["permit-vault"]
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args:
+        SERVICE: reminder-service
+    restart: unless-stopped
+    networks: [tenant_net]
+    mem_limit: 256m
+    cpus: "0.25"
+    environment:
+      DATABASE_URL: postgres://sb1_${TENANT_SLUG}:${TENANT_DB_PASSWORD}@postgres:5432/sb1_${TENANT_SLUG}
+      REMINDER_SERVICE_PORT: 8085
+      INTERNAL_SIGNING_SECRET: ${TENANT_INTERNAL_SECRET}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # APP 2: Drop Bridge (ONLY started when `--profile drop-bridge` is activated by Jenkins!)
+  trips-service:
+    profiles: ["drop-bridge"]
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args:
+        SERVICE: trips-service
+    restart: unless-stopped
+    networks: [tenant_net]
+    mem_limit: ${TENANT_MEMORY_MB:-512}m
+    cpus: "${TENANT_CPUS:-0.5}"
+    environment:
+      DATABASE_URL: postgres://sb1_${TENANT_SLUG}:${TENANT_DB_PASSWORD}@postgres:5432/sb1_${TENANT_SLUG}
+      TRIPS_SERVICE_PORT: 8086
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://host.docker.internal:9000}
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+      S3_BUCKET_DOCUMENTS: ${S3_BUCKET_DOCUMENTS:-fleet-core-documents}
+      S3_ACCESS_KEY: ${TENANT_S3_ACCESS_KEY:-fleetcore}
+      S3_SECRET_KEY: ${TENANT_S3_SECRET_KEY:-fleetcore_minio_secret}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      INTERNAL_SIGNING_SECRET: ${TENANT_INTERNAL_SECRET}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Client's Dedicated Isolated Edge Gateway
+  gateway:
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args:
+        SERVICE: gateway
+    restart: unless-stopped
+    networks: [tenant_net]
+    mem_limit: 256m
+    cpus: "0.5"
+    environment:
+      DATABASE_URL: postgres://sb1_${TENANT_SLUG}:${TENANT_DB_PASSWORD}@postgres:5432/sb1_${TENANT_SLUG}
+      GATEWAY_PORT: 8080
+      AUTH_SERVICE_URL: http://auth-service:8081
+      FLEET_SERVICE_URL: http://fleet-service:8082
+      DOCUMENT_SERVICE_URL: http://document-service:8083
+      CONFIG_SERVICE_URL: http://config-service:8084
+      REMINDER_SERVICE_URL: http://reminder-service:8085
+      TRIPS_SERVICE_URL: http://trips-service:8086
+      INTERNAL_SIGNING_SECRET: ${TENANT_INTERNAL_SECRET}
+    ports:
+      - "${TENANT_GATEWAY_PORT:-8180}:8080"
+    depends_on:
+      - auth-service

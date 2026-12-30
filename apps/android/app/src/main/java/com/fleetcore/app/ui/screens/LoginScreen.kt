@@ -70,10 +70,11 @@ fun LoginScreen(
     val scope = rememberCoroutineScope()
     val authStore = repo.authStore
 
-    var email by remember { mutableStateOf(authStore.userEmail ?: "driver1001@fleetcore.local") }
+    var email by remember { mutableStateOf(authStore.userEmail ?: "driver1001@express.local") }
     var pin by remember { mutableStateOf("") }
     var showServerConfig by remember { mutableStateOf(false) }
     var serverUrl by remember { mutableStateOf(authStore.apiBaseUrl) }
+    var tenantDomain by remember { mutableStateOf(authStore.tenantDomain) }
     var loading by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
@@ -103,13 +104,13 @@ fun LoginScreen(
                     modifier = Modifier.size(48.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("FC", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text("SB1", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                 }
                 Spacer(Modifier.size(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Fleet Core", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                    Text("Driver Compliance & Permit Book", color = Color(0xFF94A3B8), fontSize = 13.sp)
+                    Text("stoneBridgeOne", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("Permit Vault • Drop Bridge (${authStore.tenantDomain})", color = Color(0xFF94A3B8), fontSize = 12.sp)
                 }
                 IconButton(onClick = { showServerConfig = !showServerConfig }) {
                     Icon(Icons.Outlined.Settings, contentDescription = "Server URL", tint = Color(0xFF94A3B8))
@@ -152,11 +153,23 @@ fun LoginScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(Modifier.padding(16.dp)) {
-                        Text("Cloud / API Gateway URL", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text("stoneBridgeOne Custom Domain & Gateway URL", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = tenantDomain,
+                            onValueChange = {
+                                tenantDomain = it
+                                authStore.tenantDomain = it
+                            },
+                            label = { Text("Client Custom Domain") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         Spacer(Modifier.height(8.dp))
                         OutlinedTextField(
                             value = serverUrl,
                             onValueChange = { serverUrl = it },
+                            label = { Text("API Gateway URL") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text("Gateway URL", color = Color(0xFF94A3B8)) }

@@ -1,4 +1,4 @@
-// Fleet Core — Jenkins Pipeline: Start / Stop / Restart Services
+// stoneBridgeOne — Jenkins Pipeline: Start / Stop / Restart Isolated Client Stack or Service
 pipeline {
   agent any
 
@@ -6,49 +6,74 @@ pipeline {
     choice(name: 'ACTION', choices: ['restart', 'start', 'stop', 'status'], description: 'Lifecycle action to run')
     choice(
       name: 'SERVICE_NAME',
-      choices: ['all', 'gateway', 'auth-service', 'fleet-service', 'document-service', 'config-service', 'reminder-service', 'trips-service', 'ops-service', 'admin-portal'],
+      choices: ['all', 'gateway', 'auth-service', 'fleet-service', 'document-service', 'config-service', 'reminder-service', 'trips-service', 'ops-service', 'client-portal', 'admin-portal'],
       description: 'Target service (or "all")'
     )
-    string(name: 'TENANT_SLUG', defaultValue: 'shared', description: 'Target tenant stack ("shared" or dedicated client slug)')
-    choice(name: 'TARGET_ENV', choices: ['docker-local', 'aws-ecs'], description: 'Execution environment')
-    string(name: 'API_GATEWAY_URL', defaultValue: 'http://gateway:8080', description: 'Gateway URL for audit logging')
+    string(name: 'TENANT_SLUG', defaultValue: 'core', description: 'Target isolated client slug (or "core" for control stack)')
+    choice(name: 'TARGET_ENV', choices: ['docker-isolated', 'aws-ecs'], description: 'Execution environment')
+    string(name: 'API_GATEWAY_URL', defaultValue: 'http://gateway:8080', description: 'Control API Gateway URL')
   }
 
   stages {
-    stage('Execute Service Lifecycle Action') {
+    stage('Validate & Execute Service Action') {
       steps {
-        script {
-          def target = params.SERVICE_NAME == 'all' ? '' : params.SERVICE_NAME
-          if (params.TARGET_ENV == 'docker-local') {
-            sh """
-              set -e
-              echo "Action=${params.ACTION} Service=${params.SERVICE_NAME} Tenant=${params.TENANT_SLUG}"
-              if [ "${params.ACTION}" = "status" ]; then
-                docker compose ps ${target}
+        withEnv([
+          "ACTION=${params.ACTION}",
+          "SERVICE_NAME=${params.SERVICE_NAME}",
+          "TENANT_SLUG=${params.TENANT_SLUG}",
+          "TARGET_ENV=${params.TARGET_ENV}",
+        ]) {
+          sh '''
+            set -euo pipefail
+            echo "$TENANT_SLUG" | grep -Eq '^[a-z0-9][a-z0-9-]{1,40}$' || { echo "Invalid TENANT_SLUG"; exit 1; }
+            TARGET=""
+            if [ "$SERVICE_NAME" != "all" ]; then TARGET="$SERVICE_NAME"; fi
+
+            if [ "$TARGET_ENV" = "docker-isolated" ]; then
+              if [ "$TENANT_SLUG" = "core" ]; then
+                COMPOSE_CMD="docker compose"
               else
-                docker compose ${params.ACTION} ${target}
+                COMPOSE_CMD="docker compose -p sb1-${TENANT_SLUG} -f infra/docker/docker-compose.tenant.yml"
               fi
-            """
-          } else {
-            sh """
-              set -e
-              CLUSTER="fleet-core-${params.TENANT_SLUG}"
-              DESIRED=$([ "${params.ACTION}" = "stop" ] && echo 0 || echo 1)
-              echo "AWS ECS update-service cluster=\$CLUSTER service=${params.SERVICE_NAME} desiredCount=\$DESIRED"
-              # aws ecs update-service --cluster "\$CLUSTER" --service "${params.SERVICE_NAME}" --desired-count "\$DESIRED"
-            """
-          }
+              if [ "$ACTION" = "status" ]; then
+                $COMPOSE_CMD ps $TARGET
+              else
+                $COMPOSE_CMD "$ACTION" $TARGET
+              fi
+            else
+              CLUSTER="sb1-${TENANT_SLUG}"
+              DESIRED=$([ "$ACTION" = "stop" ] && echo 0 || echo 1)
+              echo "AWS ECS update-service cluster=$CLUSTER service=$SERVICE_NAME desiredCount=$DESIRED"
+            fi
+          '''
         }
       }
     }
 
-    stage('Log Ops Event') {
+    stage('HMAC-Signed Ops Audit Log') {
       steps {
-        sh """
-          curl -fsS -X POST "${params.API_GATEWAY_URL}/api/ops/events" \
-            -H "Content-Type: application/json" \
-            -d '{"source":"jenkins","action":"service_${params.ACTION}","target":"${params.SERVICE_NAME}","newValue":{"tenant":"${params.TENANT_SLUG}","env":"${params.TARGET_ENV}"}}' || true
-        """
+        withCredentials([string(credentialsId: 'sb1-ops-hmac-secret', variable: 'JENKINS_HMAC_SECRET')]) {
+          withEnv([
+            "ACTION=${params.ACTION}",
+            "SERVICE_NAME=${params.SERVICE_NAME}",
+            "TENANT_SLUG=${params.TENANT_SLUG}",
+            "TARGET_ENV=${params.TARGET_ENV}",
+            "API_GATEWAY_URL=${params.API_GATEWAY_URL}",
+          ]) {
+            sh '''
+              set -euo pipefail
+              PATH_URL="/api/ops/events"
+              BODY="{\"action\":\"service_${ACTION}\",\"target\":\"${SERVICE_NAME}\",\"newValue\":{\"tenant\":\"${TENANT_SLUG}\",\"env\":\"${TARGET_ENV}\"},\"triggeredBy\":\"jenkins:${BUILD_TAG:-local}\"}"
+              TS=$(date +%s)
+              SIG=$(printf "%s.POST.%s.%s" "$TS" "$PATH_URL" "$BODY" | openssl dgst -sha256 -hmac "$JENKINS_HMAC_SECRET" | awk '{print $2}')
+              curl -fsS -X POST "${API_GATEWAY_URL}${PATH_URL}" \
+                -H "Content-Type: application/json" \
+                -H "X-SB-Timestamp: ${TS}" \
+                -H "X-SB-Signature: ${SIG}" \
+                -d "$BODY" || true
+            '''
+          }
+        }
       }
     }
   }

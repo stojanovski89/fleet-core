@@ -185,7 +185,7 @@ async function seed() {
        ($1, 'admin@fleetcore.local', 'Nikola Admin', 'super_admin'),
        ($1, 'compliance@fleetcore.local', 'Sarah Compliance', 'compliance_officer'),
        ($1, 'driver1001@fleetcore.local', 'Marcus Driver', 'driver')
-     ON CONFLICT (email) DO NOTHING`,
+     ON CONFLICT (org_id, LOWER(email)) DO NOTHING`,
     [orgId],
   );
 

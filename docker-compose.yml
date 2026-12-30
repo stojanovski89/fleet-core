@@ -1,17 +1,18 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: fleetcore-postgres
+    container_name: sb1-postgres
     environment:
       POSTGRES_USER: fleetcore
       POSTGRES_PASSWORD: fleetcore_dev
       POSTGRES_DB: fleetcore
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/db/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
       - ./infra/db/002-v2-multitenant-trips-ops.sql:/docker-entrypoint-initdb.d/002-v2-multitenant-trips-ops.sql:ro
+      - ./infra/db/003-stonebridge-one-security.sql:/docker-entrypoint-initdb.d/003-stonebridge-one-security.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U fleetcore -d fleetcore"]
       interval: 5s
@@ -20,14 +21,14 @@ services:
 
   minio:
     image: pgsty/minio:latest
-    container_name: fleetcore-s3
+    container_name: sb1-s3
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: fleetcore
       MINIO_ROOT_PASSWORD: fleetcore_minio_secret
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - miniodata:/data
 
@@ -41,16 +42,17 @@ services:
       mc alias set local http://minio:9000 fleetcore fleetcore_minio_secret;
       mc mb --ignore-existing local/fleet-core-documents;
       mc mb --ignore-existing local/fleet-core-icons;
-      mc anonymous set download local/fleet-core-icons;
+      mc anonymous set none local/fleet-core-documents;
+      mc anonymous set none local/fleet-core-icons;
       exit 0;
       "
 
   mailpit:
     image: axllent/mailpit:latest
-    container_name: fleetcore-mailpit
+    container_name: sb1-mailpit
     ports:
-      - "1025:1025"
-      - "8025:8025"
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
 
   auth-service:
     build:
@@ -62,14 +64,17 @@ services:
       DATABASE_URL: postgres://fleetcore:fleetcore_dev@postgres:5432/fleetcore
       AUTH_SERVICE_PORT: 8081
       AUTH_MODE: ${AUTH_MODE:-dev}
-      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-fleet-core-super-secret-key-2026}
-      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-}
-      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      JWT_ISSUER: stoneBridgeOne
+      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:-}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:-}
+      INTERNAL_SIGNING_SECRET: ${INTERNAL_SIGNING_SECRET:-dev-sb1-internal-hmac-secret-replace-in-prod}
+      ALLOW_DEV_DOMAIN_HEADER: ${ALLOW_DEV_DOMAIN_HEADER:-true}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
     depends_on:
       postgres:
         condition: service_healthy
-    ports:
-      - "8081:8081"
+    expose:
+      - "8081"
 
   fleet-service:
     build:
@@ -80,12 +85,12 @@ services:
     environment:
       DATABASE_URL: postgres://fleetcore:fleetcore_dev@postgres:5432/fleetcore
       FLEET_SERVICE_PORT: 8082
-      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-fleet-core-super-secret-key-2026}
+      INTERNAL_SIGNING_SECRET: ${INTERNAL_SIGNING_SECRET:-dev-sb1-internal-hmac-secret-replace-in-prod}
     depends_on:
       postgres:
         condition: service_healthy
-    ports:
-      - "8082:8082"
+    expose:
+      - "8082"
 
   document-service:
     build:
@@ -103,14 +108,14 @@ services:
       S3_ACCESS_KEY: fleetcore
       S3_SECRET_KEY: fleetcore_minio_secret
       S3_FORCE_PATH_STYLE: "true"
-      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-fleet-core-super-secret-key-2026}
+      INTERNAL_SIGNING_SECRET: ${INTERNAL_SIGNING_SECRET:-dev-sb1-internal-hmac-secret-replace-in-prod}
     depends_on:
       postgres:
         condition: service_healthy
       minio:
         condition: service_started
-    ports:
-      - "8083:8083"
+    expose:
+      - "8083"
 
   config-service:
     build:
@@ -128,14 +133,14 @@ services:
       S3_ACCESS_KEY: fleetcore
       S3_SECRET_KEY: fleetcore_minio_secret
       S3_FORCE_PATH_STYLE: "true"
-      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-fleet-core-super-secret-key-2026}
+      INTERNAL_SIGNING_SECRET: ${INTERNAL_SIGNING_SECRET:-dev-sb1-internal-hmac-secret-replace-in-prod}
     depends_on:
       postgres:
         condition: service_healthy
       minio:
         condition: service_started
-    ports:
-      - "8084:8084"
+    expose:
+      - "8084"
 
   reminder-service:
     build:
@@ -149,16 +154,16 @@ services:
       NOTIFICATION_PROVIDER: smtp
       SMTP_HOST: mailpit
       SMTP_PORT: 1025
-      EMAIL_FROM: alerts@fleetcore.local
+      EMAIL_FROM: alerts@stonebridgeone.local
       REMINDER_CRON: "0 7 * * *"
-      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-fleet-core-super-secret-key-2026}
+      INTERNAL_SIGNING_SECRET: ${INTERNAL_SIGNING_SECRET:-dev-sb1-internal-hmac-secret-replace-in-prod}
     depends_on:
       postgres:
         condition: service_healthy
       mailpit:
         condition: service_started
-    ports:
-      - "8085:8085"
+    expose:
+      - "8085"
 
   trips-service:
     build:
@@ -176,14 +181,14 @@ services:
       S3_ACCESS_KEY: fleetcore
       S3_SECRET_KEY: fleetcore_minio_secret
       S3_FORCE_PATH_STYLE: "true"
-      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-fleet-core-super-secret-key-2026}
+      INTERNAL_SIGNING_SECRET: ${INTERNAL_SIGNING_SECRET:-dev-sb1-internal-hmac-secret-replace-in-prod}
     depends_on:
       postgres:
         condition: service_healthy
       minio:
         condition: service_started
-    ports:
-      - "8086:8086"
+    expose:
+      - "8086"
 
   ops-service:
     build:
@@ -194,20 +199,23 @@ services:
     environment:
       DATABASE_URL: postgres://fleetcore:fleetcore_dev@postgres:5432/fleetcore
       OPS_SERVICE_PORT: 8087
-      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-fleet-core-super-secret-key-2026}
+      GATEWAY_URL: http://gateway:8080
+      AUTH_SERVICE_URL: http://auth-service:8081
+      INTERNAL_SIGNING_SECRET: ${INTERNAL_SIGNING_SECRET:-dev-sb1-internal-hmac-secret-replace-in-prod}
+      JENKINS_HMAC_SECRET: ${JENKINS_HMAC_SECRET:-dev-sb1-jenkins-hmac-secret-replace-in-prod}
     depends_on:
       postgres:
         condition: service_healthy
-    ports:
-      - "8087:8087"
+    expose:
+      - "8087"
 
   jenkins:
     image: jenkins/jenkins:lts-alpine
     profiles: ["ops"]
-    container_name: fleetcore-jenkins
+    container_name: sb1-jenkins
     ports:
-      - "8090:8080"
-      - "50000:50000"
+      - "127.0.0.1:8090:8080"
+      - "127.0.0.1:50000:50000"
     volumes:
       - jenkinsdata:/var/jenkins_home
       - ./infra/jenkins:/var/jenkins_jobs:ro
@@ -219,6 +227,7 @@ services:
       args:
         SERVICE: gateway
     environment:
+      DATABASE_URL: postgres://fleetcore:fleetcore_dev@postgres:5432/fleetcore
       GATEWAY_PORT: 8080
       AUTH_SERVICE_URL: http://auth-service:8081
       FLEET_SERVICE_URL: http://fleet-service:8082
@@ -227,6 +236,8 @@ services:
       REMINDER_SERVICE_URL: http://reminder-service:8085
       TRIPS_SERVICE_URL: http://trips-service:8086
       OPS_SERVICE_URL: http://ops-service:8087
+      INTERNAL_SIGNING_SECRET: ${INTERNAL_SIGNING_SECRET:-dev-sb1-internal-hmac-secret-replace-in-prod}
+      ALLOW_DEV_DOMAIN_HEADER: ${ALLOW_DEV_DOMAIN_HEADER:-true}
     depends_on:
       - auth-service
       - fleet-service
@@ -238,6 +249,19 @@ services:
     ports:
       - "8080:8080"
 
+  # Unified Client Portal (stoneBridgeOne: Permit Vault + Drop Bridge)
+  client-portal:
+    build:
+      context: .
+      dockerfile: infra/docker/client-portal.Dockerfile
+    environment:
+      VITE_API_BASE_URL: http://localhost:8080
+    depends_on:
+      - gateway
+    ports:
+      - "5174:5174"
+
+  # Separate Admin & Monitoring Service (stoneBridgeOne Control — localhost/VPN only)
   admin-portal:
     build:
       context: .
@@ -247,7 +271,7 @@ services:
     depends_on:
       - gateway
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
 
 volumes:
   pgdata:

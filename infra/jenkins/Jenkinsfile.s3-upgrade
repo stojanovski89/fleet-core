@@ -1,33 +1,50 @@
-// Fleet Core — Jenkins Pipeline: Upgrade Client S3 Storage Quota & Tiering
+// stoneBridgeOne — Jenkins Pipeline: Upgrade Client S3 Storage Quota & Tiering (HMAC Signed)
 pipeline {
   agent any
 
   parameters {
-    string(name: 'TENANT_SLUG', defaultValue: 'fleet-core-express', description: 'Client/fleet slug whose S3 space to upgrade')
-    string(name: 'NEW_S3_QUOTA_GB', defaultValue: '250', description: 'New S3 storage quota in GB (per-tenant isolated prefix)')
+    string(name: 'TENANT_SLUG', defaultValue: 'apex-freight', description: 'Client slug whose S3 quota to upgrade')
+    string(name: 'NEW_S3_QUOTA_GB', defaultValue: '250', description: 'New S3 storage quota in GB')
     choice(name: 'STORAGE_CLASS', choices: ['INTELLIGENT_TIERING', 'STANDARD', 'STANDARD_IA'], description: 'AWS S3 lifecycle storage class')
-    booleanParam(name: 'ENABLE_VERSIONING', defaultValue: true, description: 'Keep S3 object versioning enabled for audit compliance')
+    booleanParam(name: 'ENABLE_VERSIONING', defaultValue: true, description: 'Keep S3 versioning enabled')
     string(name: 'API_GATEWAY_URL', defaultValue: 'http://gateway:8080', description: 'Gateway URL')
   }
 
   stages {
-    stage('Upgrade Tenant S3 Quota') {
+    stage('Upgrade S3 Quota & Recalculate Usage') {
       steps {
-        sh """
-          set -e
-          echo "Upgrading S3 prefix quota for tenant=${params.TENANT_SLUG} to ${params.NEW_S3_QUOTA_GB} GB (${params.STORAGE_CLASS})"
-          curl -fsS -X PUT "${params.API_GATEWAY_URL}/api/ops/tenants/${params.TENANT_SLUG}/s3-quota" \
-            -H "Content-Type: application/json" \
-            -d '{"s3QuotaGb":${params.NEW_S3_QUOTA_GB},"storageClass":"${params.STORAGE_CLASS}","versioning":${params.ENABLE_VERSIONING},"triggeredBy":"jenkins"}'
-        """
-      }
-    }
+        withCredentials([string(credentialsId: 'sb1-ops-hmac-secret', variable: 'JENKINS_HMAC_SECRET')]) {
+          withEnv([
+            "TENANT_SLUG=${params.TENANT_SLUG}",
+            "NEW_S3_QUOTA_GB=${params.NEW_S3_QUOTA_GB}",
+            "STORAGE_CLASS=${params.STORAGE_CLASS}",
+            "ENABLE_VERSIONING=${params.ENABLE_VERSIONING}",
+            "API_GATEWAY_URL=${params.API_GATEWAY_URL}",
+          ]) {
+            sh '''
+              set -euo pipefail
+              echo "$TENANT_SLUG" | grep -Eq '^[a-z0-9][a-z0-9-]{1,40}$' || { echo "Invalid TENANT_SLUG"; exit 1; }
 
-    stage('Recalculate Live S3 Usage') {
-      steps {
-        sh """
-          curl -fsS -X POST "${params.API_GATEWAY_URL}/api/ops/tenants/${params.TENANT_SLUG}/s3-recalc"
-        """
+              PATH_URL="/api/ops/tenants/${TENANT_SLUG}/s3-quota"
+              BODY="{\"s3QuotaGb\":${NEW_S3_QUOTA_GB},\"storageClass\":\"${STORAGE_CLASS}\",\"versioning\":${ENABLE_VERSIONING},\"triggeredBy\":\"jenkins:${BUILD_TAG:-local}\"}"
+              TS=$(date +%s)
+              SIG=$(printf "%s.PUT.%s.%s" "$TS" "$PATH_URL" "$BODY" | openssl dgst -sha256 -hmac "$JENKINS_HMAC_SECRET" | awk '{print $2}')
+
+              curl -fsS -X PUT "${API_GATEWAY_URL}${PATH_URL}" \
+                -H "Content-Type: application/json" \
+                -H "X-SB-Timestamp: ${TS}" \
+                -H "X-SB-Signature: ${SIG}" \
+                -d "$BODY"
+
+              RECALC_PATH="/api/ops/tenants/${TENANT_SLUG}/s3-recalc"
+              TS2=$(date +%s)
+              SIG2=$(printf "%s.POST.%s." "$TS2" "$RECALC_PATH" | openssl dgst -sha256 -hmac "$JENKINS_HMAC_SECRET" | awk '{print $2}')
+              curl -fsS -X POST "${API_GATEWAY_URL}${RECALC_PATH}" \
+                -H "X-SB-Timestamp: ${TS2}" \
+                -H "X-SB-Signature: ${SIG2}"
+            '''
+          }
+        }
       }
     }
   }

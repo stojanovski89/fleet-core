@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import {
   S3Client,
   PutObjectCommand,
@@ -35,11 +36,35 @@ export const s3PublicClient = new S3Client({
 export const DOCUMENTS_BUCKET = process.env.S3_BUCKET_DOCUMENTS || 'fleet-core-documents';
 export const ICONS_BUCKET = process.env.S3_BUCKET_ICONS || 'fleet-core-icons';
 
+/**
+ * Builds a strictly tenant-isolated S3 object key under `tenants/<orgSlug>/<appKey>/...`
+ * with path-traversal protection and random entropy.
+ */
+export function buildTenantS3Key(
+  orgSlug: string,
+  appKey: 'permit_vault' | 'drop_bridge' | 'icons',
+  scopePath: string,
+  originalFilename: string,
+): string {
+  const safeSlug = orgSlug.toLowerCase().replace(/[^a-z0-9-]/g, '');
+  if (!safeSlug) throw new Error('Invalid tenant slug for S3 key');
+
+  const safeScope = scopePath
+    .split('/')
+    .map((seg) => seg.replace(/[^a-zA-Z0-9._-]/g, '_'))
+    .filter((seg) => seg && seg !== '.' && seg !== '..')
+    .join('/');
+
+  const safeFile = originalFilename.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'file.bin';
+  const nonce = crypto.randomBytes(6).toString('hex');
+  return `tenants/${safeSlug}/${appKey}/${safeScope || 'general'}/${Date.now()}-${nonce}-${safeFile}`;
+}
+
 export async function createPresignedUploadUrl(
   bucket: string,
   key: string,
   contentType: string,
-  expiresInSeconds = 900,
+  expiresInSeconds = 300,
 ): Promise<string> {
   const command = new PutObjectCommand({
     Bucket: bucket,
@@ -52,11 +77,15 @@ export async function createPresignedUploadUrl(
 export async function createPresignedDownloadUrl(
   bucket: string,
   key: string,
-  expiresInSeconds = 3600,
+  expiresInSeconds = 180,
+  downloadFilename?: string,
 ): Promise<string> {
   const command = new GetObjectCommand({
     Bucket: bucket,
     Key: key,
+    ...(downloadFilename
+      ? { ResponseContentDisposition: `inline; filename="${downloadFilename.replace(/"/g, '')}"` }
+      : {}),
   });
   return getSignedUrl(s3PublicClient, command, { expiresIn: expiresInSeconds });
 }

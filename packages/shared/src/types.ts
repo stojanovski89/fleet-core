@@ -1,4 +1,17 @@
-export type UserRole = 'super_admin' | 'fleet_manager' | 'compliance_officer' | 'driver';
+export type AppModuleKey = 'permit_vault' | 'drop_bridge';
+
+export type EntitlementStatus = 'inactive' | 'trial' | 'active' | 'suspended';
+
+export type UserRole =
+  | 'super_admin'
+  | 'tenant_admin'
+  | 'fleet_manager'
+  | 'compliance_officer'
+  | 'dispatcher'
+  | 'accountant'
+  | 'driver';
+
+export type PlatformAdminRole = 'platform_owner' | 'sre_operator' | 'security_auditor';
 
 export type VehicleType = 'tractor' | 'trailer' | 'straight_truck' | 'van';
 export type VehicleStatus = 'active' | 'maintenance' | 'inactive' | 'decommissioned';
@@ -14,12 +27,48 @@ export type ServiceCategory =
 export type AlertSeverity = 'info' | 'warning' | 'critical' | 'expired';
 export type AlertChannel = 'in_app' | 'email' | 'sms' | 'push';
 
+export type AccountingStatus =
+  | 'pending_docs'
+  | 'pending_review'
+  | 'verified'
+  | 'ready_to_bill'
+  | 'settled'
+  | 'disputed';
+
+export type BolReviewStatus = 'pending' | 'approved' | 'rejected';
+
 export interface CustomFieldDef {
   key: string;
   label: string;
   type: 'text' | 'number' | 'date' | 'select';
   required?: boolean;
   options?: string[];
+}
+
+export interface TenantDomainDTO {
+  id: string;
+  orgId: string;
+  domain: string;
+  isPrimary: boolean;
+  verificationToken: string;
+  verifiedAt?: string | null;
+  tlsStatus: 'pending' | 'active' | 'failed';
+  ssoEnforced: boolean;
+}
+
+export interface TenantEntitlementDTO {
+  id: string;
+  orgId: string;
+  appKey: AppModuleKey;
+  status: EntitlementStatus;
+  planTier: string;
+  deploymentMode: 'dedicated_container' | 'shared';
+  containerStackName?: string | null;
+  serviceEndpoints: Record<string, string>;
+  limits: Record<string, unknown>;
+  activatedBy: string;
+  activatedAt?: string | null;
+  updatedAt: string;
 }
 
 export interface ServiceModuleDTO {
@@ -78,6 +127,10 @@ export interface DocumentDTO {
   expirationDate?: string | null;
   daysUntilExpiry?: number | null;
   expiryStatus?: 'valid' | 'expiring_soon' | 'critical' | 'expired' | 'no_expiry';
+  paperRequired?: boolean;
+  paperRequirementReason?: string | null;
+  documentSignature?: string | null;
+  regulatoryCategory?: string | null;
   originalFilename: string;
   mimeType: string;
   fileSizeBytes: number;
@@ -108,12 +161,41 @@ export interface ReminderAlertDTO {
 export interface AuthTokenPayload {
   sub: string;
   orgId: string;
+  orgSlug: string;
+  domain: string;
   email: string;
   fullName: string;
   role: UserRole;
+  entitlements: AppModuleKey[];
+  entitlementVersion: number;
+  mfaVerified?: boolean;
   deviceId?: string;
   offlineAllowed?: boolean;
+  tokenType: 'tenant';
   iss?: string;
+}
+
+export interface PlatformAdminPayload {
+  sub: string;
+  email: string;
+  fullName: string;
+  role: PlatformAdminRole;
+  mfaVerified: boolean;
+  tokenType: 'platform';
+  iss?: string;
+}
+
+export interface GatewayContextPayload {
+  sub: string;
+  orgId: string;
+  orgSlug: string;
+  domain: string;
+  email: string;
+  fullName: string;
+  role: UserRole;
+  entitlements: AppModuleKey[];
+  requestId: string;
+  iat: number;
 }
 
 export interface MobileSyncPayload {
@@ -122,11 +204,13 @@ export interface MobileSyncPayload {
     id: string;
     name: string;
     slug?: string;
+    portalDomain?: string | null;
     primaryColor: string;
     accentColor: string;
     logoUrl?: string | null;
-    enablePermitBook?: boolean;
-    enableTripsBol?: boolean;
+    entitlements: AppModuleKey[];
+    enablePermitVault: boolean;
+    enableDropBridge: boolean;
     geofenceRadiusMiles?: number;
     geofenceDwellMinutes?: number;
     geofenceCheckoutDebounceMinutes?: number;
@@ -154,6 +238,11 @@ export interface TenantDTO {
   id: string;
   name: string;
   slug: string;
+  portalDomain?: string | null;
+  containerProject?: string | null;
+  containerNetwork?: string | null;
+  status?: string;
+  entitlementVersion?: number;
   primaryColor: string;
   accentColor: string;
   s3Prefix: string;
@@ -162,8 +251,10 @@ export interface TenantDTO {
   serviceTier: 'shared' | 'dedicated';
   memoryLimitMb: number;
   cpuLimitMillicores: number;
-  enablePermitBook: boolean;
-  enableTripsBol: boolean;
+  enablePermitVault: boolean;
+  enableDropBridge: boolean;
+  entitlements?: TenantEntitlementDTO[];
+  domains?: TenantDomainDTO[];
   geofenceRadiusMiles: number;
   geofenceDwellMinutes: number;
   geofenceCheckoutDebounceMinutes: number;
@@ -180,6 +271,10 @@ export interface TripDTO {
   referenceNumber?: string | null;
   customerName?: string | null;
   status: TripStatus;
+  accountingStatus: AccountingStatus;
+  accountingReviewedBy?: string | null;
+  accountingReviewedAt?: string | null;
+  accountingNotes?: string | null;
   vehicleId?: string | null;
   unitNumber?: string | null;
   driverEmail?: string | null;
@@ -212,9 +307,19 @@ export interface TripDTO {
   deliveryCheckinSource?: string | null;
   detentionMinutes: number;
   bolCount?: number;
+  approvedBolCount?: number;
   notes?: string | null;
   completedAt?: string | null;
   updatedAt: string;
+}
+
+export interface ComplianceGateResult {
+  unitNumber: string;
+  checked: boolean;
+  readyToDispatch: boolean;
+  expiredDocs: { title: string; moduleName: string; expirationDate: string }[];
+  missingRequiredModules: { name: string; slug: string }[];
+  paperRequiredDocs: { title: string; reason: string }[];
 }
 
 export function calculateDriverPay(input: {

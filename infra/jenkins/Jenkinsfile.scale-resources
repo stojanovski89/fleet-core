@@ -1,50 +1,67 @@
-// Fleet Core — Jenkins Pipeline: Scale Memory, CPU, Disk & Machine Size
+// stoneBridgeOne — Jenkins Pipeline: Scale Isolated Client Memory, CPU, Disk & RDS Size
 pipeline {
   agent any
 
   parameters {
-    string(name: 'TENANT_SLUG', defaultValue: 'fleet-core-express', description: 'Client/fleet slug to resize')
+    string(name: 'TENANT_SLUG', defaultValue: 'apex-freight', description: 'Isolated client slug to resize')
     choice(
       name: 'SERVICE_NAME',
       choices: ['all', 'document-service', 'trips-service', 'fleet-service', 'config-service', 'reminder-service', 'gateway'],
       description: 'Service to scale'
     )
-    string(name: 'MEMORY_LIMIT_MB', defaultValue: '2048', description: 'Container memory limit in MB (e.g. 1024, 2048, 4096, 8192)')
-    string(name: 'CPU_LIMIT_MILLICORES', defaultValue: '2000', description: 'CPU limit in millicores (1000 = 1 vCPU)')
-    choice(name: 'RDS_INSTANCE_CLASS', choices: ['db.t4g.medium', 'db.t4g.large', 'db.r6g.large', 'db.r6g.xlarge'], description: 'AWS RDS instance size')
-    string(name: 'RDS_STORAGE_GB', defaultValue: '100', description: 'AWS RDS allocated storage in GB (must be >= current)')
-    string(name: 'REPLICAS', defaultValue: '2', description: 'Service replica / ECS task count')
-    choice(name: 'TARGET_ENV', choices: ['docker-local', 'aws-terraform'], description: 'Apply to DB/Ops API or AWS Terraform')
+    string(name: 'MEMORY_LIMIT_MB', defaultValue: '2048', description: 'Container memory limit in MB')
+    string(name: 'CPU_LIMIT_MILLICORES', defaultValue: '2000', description: 'CPU limit in millicores')
+    choice(name: 'RDS_INSTANCE_CLASS', choices: ['db.t4g.medium', 'db.t4g.large', 'db.r6g.large', 'db.r6g.xlarge'], description: 'AWS RDS instance class')
+    string(name: 'RDS_STORAGE_GB', defaultValue: '100', description: 'AWS RDS allocated storage GB')
+    string(name: 'REPLICAS', defaultValue: '2', description: 'Replica count')
+    choice(name: 'TARGET_ENV', choices: ['control-plane', 'aws-terraform'], description: 'Execution backend')
     string(name: 'API_GATEWAY_URL', defaultValue: 'http://gateway:8080', description: 'Gateway URL')
   }
 
   stages {
-    stage('Validate Resource Parameters') {
+    stage('Validate & Apply Resource Resize (HMAC Signed)') {
       steps {
-        sh """
-          test ${params.MEMORY_LIMIT_MB} -ge 512 || (echo "MEMORY_LIMIT_MB must be >= 512" && exit 1)
-          test ${params.CPU_LIMIT_MILLICORES} -ge 250 || (echo "CPU_LIMIT_MILLICORES must be >= 250" && exit 1)
-          test ${params.RDS_STORAGE_GB} -ge 50 || (echo "RDS_STORAGE_GB must be >= 50" && exit 1)
-          echo "Parameters valid: MEM=${params.MEMORY_LIMIT_MB}MB CPU=${params.CPU_LIMIT_MILLICORES}m REPLICAS=${params.REPLICAS}"
-        """
-      }
-    }
+        withCredentials([string(credentialsId: 'sb1-ops-hmac-secret', variable: 'JENKINS_HMAC_SECRET')]) {
+          withEnv([
+            "TENANT_SLUG=${params.TENANT_SLUG}",
+            "SERVICE_NAME=${params.SERVICE_NAME}",
+            "MEMORY_LIMIT_MB=${params.MEMORY_LIMIT_MB}",
+            "CPU_LIMIT_MILLICORES=${params.CPU_LIMIT_MILLICORES}",
+            "RDS_INSTANCE_CLASS=${params.RDS_INSTANCE_CLASS}",
+            "RDS_STORAGE_GB=${params.RDS_STORAGE_GB}",
+            "REPLICAS=${params.REPLICAS}",
+            "TARGET_ENV=${params.TARGET_ENV}",
+            "API_GATEWAY_URL=${params.API_GATEWAY_URL}",
+          ]) {
+            sh '''
+              set -euo pipefail
+              echo "$TENANT_SLUG" | grep -Eq '^[a-z0-9][a-z0-9-]{1,40}$' || { echo "Invalid TENANT_SLUG"; exit 1; }
+              test "$MEMORY_LIMIT_MB" -ge 512 || exit 1
+              test "$CPU_LIMIT_MILLICORES" -ge 250 || exit 1
 
-    stage('Apply Resource Resize') {
-      steps {
-        sh """
-          set -e
-          curl -fsS -X PUT "${params.API_GATEWAY_URL}/api/ops/tenants/${params.TENANT_SLUG}/resources" \
-            -H "Content-Type: application/json" \
-            -d '{"serviceName":"${params.SERVICE_NAME}","memoryLimitMb":${params.MEMORY_LIMIT_MB},"cpuLimitMillicores":${params.CPU_LIMIT_MILLICORES},"replicas":${params.REPLICAS},"rdsInstanceClass":"${params.RDS_INSTANCE_CLASS}","rdsStorageGb":${params.RDS_STORAGE_GB},"triggeredBy":"jenkins"}'
+              PATH_URL="/api/ops/tenants/${TENANT_SLUG}/resources"
+              BODY="{\"serviceName\":\"${SERVICE_NAME}\",\"memoryLimitMb\":${MEMORY_LIMIT_MB},\"cpuLimitMillicores\":${CPU_LIMIT_MILLICORES},\"replicas\":${REPLICAS},\"rdsInstanceClass\":\"${RDS_INSTANCE_CLASS}\",\"rdsStorageGb\":${RDS_STORAGE_GB},\"triggeredBy\":\"jenkins:${BUILD_TAG:-local}\"}"
+              TS=$(date +%s)
+              SIG=$(printf "%s.PUT.%s.%s" "$TS" "$PATH_URL" "$BODY" | openssl dgst -sha256 -hmac "$JENKINS_HMAC_SECRET" | awk '{print $2}')
 
-          if [ "${params.TARGET_ENV}" = "aws-terraform" ]; then
-            echo "Running Terraform plan with new machine & disk sizing..."
-            cd infra/terraform
-            terraform init -input=false
-            terraform plan -var="db_instance_class=${params.RDS_INSTANCE_CLASS}" -var="db_allocated_storage=${params.RDS_STORAGE_GB}" -var="ecs_task_memory=${params.MEMORY_LIMIT_MB}" -var="ecs_task_cpu=${params.CPU_LIMIT_MILLICORES}"
-          fi
-        """
+              curl -fsS -X PUT "${API_GATEWAY_URL}${PATH_URL}" \
+                -H "Content-Type: application/json" \
+                -H "X-SB-Timestamp: ${TS}" \
+                -H "X-SB-Signature: ${SIG}" \
+                -d "$BODY"
+
+              if [ "$TARGET_ENV" = "aws-terraform" ]; then
+                cd infra/terraform
+                terraform init -input=false
+                terraform plan \
+                  -var="db_instance_class=${RDS_INSTANCE_CLASS}" \
+                  -var="db_allocated_storage=${RDS_STORAGE_GB}" \
+                  -var="ecs_task_memory=${MEMORY_LIMIT_MB}" \
+                  -var="ecs_task_cpu=${CPU_LIMIT_MILLICORES}"
+              fi
+            '''
+          }
+        }
       }
     }
   }

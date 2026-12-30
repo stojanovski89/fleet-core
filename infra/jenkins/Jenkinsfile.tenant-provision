@@ -1,0 +1,128 @@
+// stoneBridgeOne — Jenkins Pipeline: Per-Client Isolated Container Provisioning & App Activation
+// Spins up ONLY the purchased app containers (`permit-vault` and/or `drop-bridge`) inside the
+// client's own isolated container stack (`sb1-<slug>`) so one client failure never affects another.
+pipeline {
+  agent any
+
+  parameters {
+    string(name: 'TENANT_SLUG', defaultValue: 'apex-freight', description: 'Client slug (lowercase alphanumeric + hyphens only)')
+    string(name: 'CUSTOM_DOMAIN', defaultValue: 'portal.apexfreight.local', description: 'Client custom domain (e.g. portal.client1.com)')
+    booleanParam(name: 'ENABLE_DROP_BRIDGE', defaultValue: true, description: 'Activate Drop Bridge (Driver Scanner + Dispatch + Accounting)')
+    booleanParam(name: 'ENABLE_PERMIT_VAULT', defaultValue: false, description: 'Activate Permit Vault (Permits, Registrations & Compliance Docs)')
+    choice(name: 'DEPLOYMENT_MODE', choices: ['dedicated_container', 'shared'], description: 'Dedicated isolated client container stack (recommended) or shared')
+    string(name: 'TENANT_GATEWAY_PORT', defaultValue: '8180', description: 'Dedicated gateway host port (for docker-isolated mode)')
+    string(name: 'MEMORY_LIMIT_MB', defaultValue: '512', description: 'Per-service container memory cap (MB)')
+    string(name: 'CPU_LIMIT_CORES', defaultValue: '0.5', description: 'Per-service CPU cap (cores)')
+    choice(name: 'TARGET_ENV', choices: ['docker-isolated', 'aws-ecs', 'control-plane-only'], description: 'Provisioning backend')
+    string(name: 'API_GATEWAY_URL', defaultValue: 'http://gateway:8080', description: 'stoneBridgeOne Control API Gateway URL')
+  }
+
+  stages {
+    stage('Validate Parameters (Anti-Injection)') {
+      steps {
+        withEnv([
+          "TENANT_SLUG=${params.TENANT_SLUG}",
+          "CUSTOM_DOMAIN=${params.CUSTOM_DOMAIN}",
+          "TENANT_GATEWAY_PORT=${params.TENANT_GATEWAY_PORT}",
+          "MEMORY_LIMIT_MB=${params.MEMORY_LIMIT_MB}",
+        ]) {
+          sh '''
+            set -euo pipefail
+            echo "$TENANT_SLUG" | grep -Eq '^[a-z0-9][a-z0-9-]{1,40}$' || { echo "ERROR: Invalid TENANT_SLUG"; exit 1; }
+            echo "$CUSTOM_DOMAIN" | grep -Eq '^[a-zA-Z0-9.-]{4,120}$' || { echo "ERROR: Invalid CUSTOM_DOMAIN"; exit 1; }
+            echo "$TENANT_GATEWAY_PORT" | grep -Eq '^[0-9]{4,5}$' || { echo "ERROR: Invalid port"; exit 1; }
+            test "$MEMORY_LIMIT_MB" -ge 256 || { echo "ERROR: MEMORY_LIMIT_MB must be >= 256"; exit 1; }
+            echo "Validated client=$TENANT_SLUG domain=$CUSTOM_DOMAIN"
+          '''
+        }
+      }
+    }
+
+    stage('Provision Isolated Client Containers') {
+      when {
+        expression { params.TARGET_ENV != 'control-plane-only' }
+      }
+      steps {
+        withEnv([
+          "TENANT_SLUG=${params.TENANT_SLUG}",
+          "TENANT_DOMAIN=${params.CUSTOM_DOMAIN}",
+          "ENABLE_DROP_BRIDGE=${params.ENABLE_DROP_BRIDGE}",
+          "ENABLE_PERMIT_VAULT=${params.ENABLE_PERMIT_VAULT}",
+          "TENANT_GATEWAY_PORT=${params.TENANT_GATEWAY_PORT}",
+          "TENANT_MEMORY_MB=${params.MEMORY_LIMIT_MB}",
+          "TENANT_CPUS=${params.CPU_LIMIT_CORES}",
+          "TARGET_ENV=${params.TARGET_ENV}",
+        ]) {
+          sh '''
+            set -euo pipefail
+            PROFILES=""
+            if [ "$ENABLE_DROP_BRIDGE" = "true" ]; then
+              PROFILES="$PROFILES --profile drop-bridge"
+            fi
+            if [ "$ENABLE_PERMIT_VAULT" = "true" ]; then
+              PROFILES="$PROFILES --profile permit-vault"
+            fi
+
+            if [ "$TARGET_ENV" = "docker-isolated" ]; then
+              export TENANT_DB_PASSWORD="${TENANT_DB_PASSWORD:-sb1_isolated_${TENANT_SLUG}_2026}"
+              export TENANT_INTERNAL_SECRET="${TENANT_INTERNAL_SECRET:-sb1_internal_${TENANT_SLUG}_secret_2026}"
+              echo "Deploying isolated container stack sb1-${TENANT_SLUG} with profiles: ${PROFILES:-none}"
+              docker compose -p "sb1-${TENANT_SLUG}" -f infra/docker/docker-compose.tenant.yml $PROFILES up -d --remove-orphans
+            else
+              echo "AWS ECS isolated cluster deploy for sb1-${TENANT_SLUG} (DropBridge=${ENABLE_DROP_BRIDGE}, PermitVault=${ENABLE_PERMIT_VAULT})"
+              # Desired count = 0 for unpurchased apps so zero compute cost & zero attack surface:
+              # aws ecs update-service --cluster "sb1-${TENANT_SLUG}" --service trips-service --desired-count $([ "$ENABLE_DROP_BRIDGE" = "true" ] && echo 2 || echo 0)
+              # aws ecs update-service --cluster "sb1-${TENANT_SLUG}" --service document-service --desired-count $([ "$ENABLE_PERMIT_VAULT" = "true" ] && echo 2 || echo 0)
+            fi
+          '''
+        }
+      }
+    }
+
+    stage('Sync App Entitlements via HMAC-Signed Control Plane API') {
+      steps {
+        withCredentials([string(credentialsId: 'sb1-ops-hmac-secret', variable: 'JENKINS_HMAC_SECRET')]) {
+          withEnv([
+            "TENANT_SLUG=${params.TENANT_SLUG}",
+            "ENABLE_DROP_BRIDGE=${params.ENABLE_DROP_BRIDGE}",
+            "ENABLE_PERMIT_VAULT=${params.ENABLE_PERMIT_VAULT}",
+            "DEPLOYMENT_MODE=${params.DEPLOYMENT_MODE}",
+            "API_GATEWAY_URL=${params.API_GATEWAY_URL}",
+          ]) {
+            sh '''
+              set -euo pipefail
+              PV_STATUS=$([ "$ENABLE_PERMIT_VAULT" = "true" ] && echo "active" || echo "inactive")
+              DB_STATUS=$([ "$ENABLE_DROP_BRIDGE" = "true" ] && echo "active" || echo "inactive")
+              PATH_URL="/api/ops/tenants/${TENANT_SLUG}/entitlements"
+              BODY="{\"permitVault\":\"${PV_STATUS}\",\"dropBridge\":\"${DB_STATUS}\",\"deploymentMode\":\"${DEPLOYMENT_MODE}\",\"jenkinsBuild\":\"${BUILD_TAG:-local}\"}"
+              TS=$(date +%s)
+              SIG=$(printf "%s.PUT.%s.%s" "$TS" "$PATH_URL" "$BODY" | openssl dgst -sha256 -hmac "$JENKINS_HMAC_SECRET" | awk '{print $2}')
+
+              echo "Updating stoneBridgeOne Control entitlements for ${TENANT_SLUG}: PermitVault=${PV_STATUS}, DropBridge=${DB_STATUS}"
+              curl -fsS -X PUT "${API_GATEWAY_URL}${PATH_URL}" \
+                -H "Content-Type: application/json" \
+                -H "X-SB-Timestamp: ${TS}" \
+                -H "X-SB-Signature: ${SIG}" \
+                -d "$BODY"
+            '''
+          }
+        }
+      }
+    }
+
+    stage('Verify Tenant Domain & Health') {
+      steps {
+        withEnv([
+          "API_GATEWAY_URL=${params.API_GATEWAY_URL}",
+          "CUSTOM_DOMAIN=${params.CUSTOM_DOMAIN}",
+        ]) {
+          sh '''
+            set -euo pipefail
+            echo "Verifying custom-domain tenant context for ${CUSTOM_DOMAIN}..."
+            curl -fsS -H "X-Tenant-Domain: ${CUSTOM_DOMAIN}" "${API_GATEWAY_URL}/api/auth/tenant-context"
+          '''
+        }
+      }
+    }
+  }
+}

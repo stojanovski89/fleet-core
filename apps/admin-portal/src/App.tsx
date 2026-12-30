@@ -1,579 +1,628 @@
 import React, { useEffect, useState } from 'react';
 import {
-  LayoutDashboard,
-  Truck,
-  FileText,
-  Puzzle,
-  Bell,
-  Cloud,
-  Search,
-  Upload,
+  Activity,
+  Building2,
+  Cpu,
+  Globe,
+  HardDrive,
+  Lock,
+  LogOut,
   Plus,
-  ExternalLink,
-  Trash2,
-  ShieldCheck,
-  AlertTriangle,
-  XCircle,
-  CheckCircle2,
+  Radio,
+  RefreshCw,
   Route,
   ServerCog,
-  Building2,
-  Sparkles,
+  ShieldCheck,
+  Terminal,
+  CheckCircle2,
+  XCircle,
 } from 'lucide-react';
-import { api, getActiveTenantSlug, setActiveTenantSlug } from './lib/api';
-import { DynamicIcon } from './components/DynamicIcon';
-import { ServicesIconsPage } from './pages/ServicesIconsPage';
-import { RemindersPage } from './pages/RemindersPage';
-import { TripsBolPage } from './pages/TripsBolPage';
-import { OpsTenantsPage } from './pages/OpsTenantsPage';
+import { controlApi } from './lib/api';
 
-type Tab = 'dashboard' | 'vehicles' | 'documents' | 'services' | 'reminders' | 'trips' | 'ops' | 'settings';
+type Tab = 'monitor' | 'tenants' | 'jenkins';
 
-function ExpiryBadge({ status, days }: { status?: string; days?: number | null }) {
-  if (status === 'expired')
-    return (
-      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-500/15 text-rose-300 border border-rose-500/20">
-        <XCircle className="w-3 h-3" /> Expired ({Math.abs(days ?? 0)}d)
-      </span>
-    );
-  if (status === 'critical')
-    return (
-      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-orange-500/15 text-orange-300 border border-orange-500/20">
-        <AlertTriangle className="w-3 h-3" /> {days}d left
-      </span>
-    );
-  if (status === 'expiring_soon')
-    return (
-      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-500/15 text-amber-300 border border-amber-500/20">
-        {days}d left
-      </span>
-    );
-  if (status === 'no_expiry')
-    return (
-      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-white/10 text-slate-300">
-        No Expiry
-      </span>
-    );
-  return (
-    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/20">
-      <CheckCircle2 className="w-3 h-3" /> Valid
-    </span>
-  );
-}
+const JENKINS_PIPELINES = [
+  {
+    name: 'sb1-tenant-provision',
+    file: 'infra/jenkins/Jenkinsfile.tenant-provision',
+    desc: 'Spins up isolated per-client containers (sb1-<slug>) with ONLY the apps bought (--profile permit-vault / --profile drop-bridge) and verifies 200 vs 403.',
+  },
+  {
+    name: 'sb1-monitor',
+    file: 'infra/jenkins/Jenkinsfile.monitor',
+    desc: 'HMAC-authenticated 15-minute health, CPU/RAM/disk, and per-client S3 quota monitor.',
+  },
+  {
+    name: 'sb1-service-control',
+    file: 'infra/jenkins/Jenkinsfile.service-control',
+    desc: 'Start / stop / restart an individual client container stack without impacting other clients.',
+  },
+  {
+    name: 'sb1-scale-resources',
+    file: 'infra/jenkins/Jenkinsfile.scale-resources',
+    desc: 'Resize Memory MB, CPU millicores, replicas & AWS RDS sizing via Terraform.',
+  },
+  {
+    name: 'sb1-s3-upgrade',
+    file: 'infra/jenkins/Jenkinsfile.s3-upgrade',
+    desc: 'Upgrade a client S3 prefix quota GB and recalculate real byte usage.',
+  },
+  {
+    name: 'sb1-geofence-config',
+    file: 'infra/jenkins/Jenkinsfile.geofence-config',
+    desc: 'Live-tune Drop Bridge geofence radius, pass-by dwell wait, and battery mode.',
+  },
+];
 
-function DashboardView({ onNavigate }: { onNavigate: (t: Tab) => void }) {
-  const [summary, setSummary] = useState<any>(null);
-  const [acct, setAcct] = useState<any>(null);
+function ControlLogin({ onLoggedIn }: { onLoggedIn: (admin: any) => void }) {
+  const [email, setEmail] = useState('admin@stonebridgeone.internal');
+  const [password, setPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [mfaNeeded, setMfaNeeded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    api.summary().then(setSummary).catch(() => {});
-    api.accountingSummary().then(setAcct).catch(() => {});
-  }, []);
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <div className="text-[11px] uppercase tracking-[0.2em] text-cyan-400 font-semibold flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5" /> Fleet Core Command Center
-          </div>
-          <h1 className="text-3xl font-bold text-white mt-1">Unified Fleet Operations</h1>
-          <p className="text-sm text-slate-400 mt-1">
-            Two core cloud services — <strong className="text-slate-200">Digital Permit Book</strong> & <strong className="text-slate-200">Trips, BOL & Pay</strong> — running across isolated multi-tenant S3 spaces.
-          </p>
-        </div>
-      </div>
-
-      {/* Bento KPIs */}
-      <div className="grid grid-cols-2 xl:grid-cols-5 gap-4">
-        <div className="card p-5">
-          <div className="text-[11px] uppercase tracking-wider text-slate-400">Total Fleet Units</div>
-          <div className="text-3xl font-bold text-white mt-2 tabular-nums">{summary?.vehicles?.total ?? '—'}</div>
-          <div className="text-xs text-emerald-400 mt-1">{summary?.vehicles?.active ?? 0} active on road</div>
-        </div>
-        <div className="card p-5">
-          <div className="text-[11px] uppercase tracking-wider text-slate-400">Compliance Score</div>
-          <div className="text-3xl font-bold bg-gradient-to-r from-blue-400 to-cyan-300 bg-clip-text text-transparent mt-2 tabular-nums">
-            {summary ? `${summary.complianceRate}%` : '—'}
-          </div>
-          <div className="text-xs text-slate-400 mt-1">{summary?.documents?.total_docs ?? 0} active docs</div>
-        </div>
-        <div className="card p-5 cursor-pointer hover:border-amber-400/40 transition" onClick={() => onNavigate('documents')}>
-          <div className="text-[11px] uppercase tracking-wider text-slate-400">Expiring (30d)</div>
-          <div className="text-3xl font-bold text-amber-400 mt-2 tabular-nums">{summary?.documents?.expiring_30d ?? '—'}</div>
-          <div className="text-xs text-rose-400 mt-1">{summary?.documents?.expired ?? 0} expired</div>
-        </div>
-        <div className="card p-5 cursor-pointer hover:border-cyan-400/40 transition" onClick={() => onNavigate('trips')}>
-          <div className="text-[11px] uppercase tracking-wider text-slate-400">Trip Revenue</div>
-          <div className="text-3xl font-bold text-emerald-400 mt-2 tabular-nums">
-            ${Number(acct?.totalRevenue || 0).toLocaleString()}
-          </div>
-          <div className="text-xs text-slate-400 mt-1">{acct?.totalTrips ?? 0} loads • +{acct?.totalBonusMiles ?? 0} bonus mi</div>
-        </div>
-        <div className="card p-5 cursor-pointer hover:border-purple-400/40 transition col-span-2 xl:col-span-1" onClick={() => onNavigate('services')}>
-          <div className="text-[11px] uppercase tracking-wider text-slate-400">App Services</div>
-          <div className="text-3xl font-bold text-white mt-2 tabular-nums">{summary?.modules?.mobile_modules ?? '—'}</div>
-          <div className="text-xs text-slate-400 mt-1">{summary?.alerts?.open_alerts ?? 0} open alert(s)</div>
-        </div>
-      </div>
-
-      {/* Two Main Service Hubs */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <button
-          onClick={() => onNavigate('documents')}
-          className="card p-6 text-left group hover:border-blue-400/50 transition relative overflow-hidden"
-        >
-          <div className="absolute -right-10 -top-10 w-40 h-40 rounded-full bg-blue-600/15 blur-2xl group-hover:bg-blue-500/25 transition" />
-          <div className="inline-flex items-center gap-2 text-[11px] uppercase tracking-widest text-blue-400 font-semibold">
-            Main Service 1
-          </div>
-          <div className="text-xl font-bold text-white mt-1.5">Digital Permit Book & Compliance</div>
-          <p className="text-sm text-slate-400 mt-2">
-            Manage 1,000+ trucks, upload permits/insurance to isolated S3 spaces, configure dynamic icons & required flags, and automate 60/30/14/7/1-day expiration reminders.
-          </p>
-          <div className="mt-4 inline-flex items-center gap-2 text-xs font-semibold text-cyan-400">
-            Open Permit Vault →
-          </div>
-        </button>
-
-        <button
-          onClick={() => onNavigate('trips')}
-          className="card p-6 text-left group hover:border-cyan-400/50 transition relative overflow-hidden"
-        >
-          <div className="absolute -right-10 -top-10 w-40 h-40 rounded-full bg-cyan-500/15 blur-2xl group-hover:bg-cyan-400/25 transition" />
-          <div className="inline-flex items-center gap-2 text-[11px] uppercase tracking-widest text-cyan-400 font-semibold">
-            Main Service 2
-          </div>
-          <div className="text-xl font-bold text-white mt-1.5">Trips, BOL Scanner & Accounting</div>
-          <p className="text-sm text-slate-400 mt-2">
-            Dispatch loads with Google Maps routing, pay per mile + bonus miles or % of load, battery-smart 0.5mi / 5min auto check-in/out, scanned BOLs, and CSV accounting settlements.
-          </p>
-          <div className="mt-4 inline-flex items-center gap-2 text-xs font-semibold text-cyan-400">
-            Open Trips & BOL →
-          </div>
-        </button>
-      </div>
-
-      {/* Ops Card */}
-      <button onClick={() => onNavigate('ops')} className="card p-5 w-full text-left flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-purple-400/40 transition">
-        <div className="flex items-center gap-4">
-          <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center text-white">
-            <ServerCog className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="font-semibold text-white">Multi-Tenant Fleets, S3 Quota Upgrades & Jenkins Jobs</div>
-            <div className="text-xs text-slate-400">
-              Separate clients in their own S3 prefixes, scale RAM/CPU/RDS, and reconfigure geofence wait times live via Jenkins.
-            </div>
-          </div>
-        </div>
-        <span className="text-xs font-semibold text-cyan-400 shrink-0">Open Ops Plane →</span>
-      </button>
-    </div>
-  );
-}
-
-function VehiclesView() {
-  const [data, setData] = useState<any>({ items: [], total: 0, page: 1, totalPages: 1 });
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
-  const [page, setPage] = useState(1);
-  const [newUnit, setNewUnit] = useState('');
-
-  async function load(p = page) {
-    const res = await api.vehicles({ search, status, page: p, pageSize: 25 });
-    setData(res);
-  }
-
-  useEffect(() => {
-    load(page).catch(() => {});
-  }, [search, status, page]);
-
-  async function addQuickTruck(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!newUnit.trim()) return;
-    await api.createVehicle({ unitNumber: newUnit.trim(), vehicleType: 'tractor', status: 'active' });
-    setNewUnit('');
-    await load(1);
-  }
-
-  return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-white">Fleet Vehicles ({data.total})</h1>
-          <p className="text-sm text-slate-400 mt-1">Searchable directory built for 1,000+ trucks, trailers, and power units.</p>
-        </div>
-        <form onSubmit={addQuickTruck} className="flex gap-2">
-          <input value={newUnit} onChange={(e) => setNewUnit(e.target.value)} placeholder="New Unit # (e.g. 2001)" className="fc-input w-48" />
-          <button className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 text-white px-4 py-2 text-sm font-semibold shrink-0">
-            <Plus className="w-4 h-4" /> Add Unit
-          </button>
-        </form>
-      </div>
-
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
-          <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Search by truck number, VIN, or plate..." className="fc-input pl-9" />
-        </div>
-        <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} className="fc-input sm:w-44">
-          <option value="">All Statuses</option>
-          <option value="active">Active</option>
-          <option value="maintenance">Maintenance</option>
-          <option value="inactive">Inactive</option>
-        </select>
-      </div>
-
-      <div className="card overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="border-b border-white/10 text-[11px] uppercase tracking-wider text-slate-400">
-            <tr>
-              <th className="text-left px-4 py-3">Unit #</th>
-              <th className="text-left px-4 py-3">Truck</th>
-              <th className="text-left px-4 py-3">VIN</th>
-              <th className="text-left px-4 py-3">Plate</th>
-              <th className="text-left px-4 py-3">Terminal</th>
-              <th className="text-left px-4 py-3">Docs</th>
-              <th className="text-left px-4 py-3">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-white/5">
-            {data.items.map((v: any) => (
-              <tr key={v.id} className="hover:bg-white/5">
-                <td className="px-4 py-3 font-semibold text-white">#{v.unitNumber}</td>
-                <td className="px-4 py-3 text-slate-300">{v.modelYear} {v.make} {v.model}</td>
-                <td className="px-4 py-3 font-mono text-xs text-slate-400">{v.vin || '—'}</td>
-                <td className="px-4 py-3 text-slate-300">{v.plateState} {v.plateNumber}</td>
-                <td className="px-4 py-3 text-slate-400">{v.terminal || '—'}</td>
-                <td className="px-4 py-3">
-                  <span className="text-xs font-medium text-slate-200">{v.documentCount}</span>
-                  {v.expiredCount > 0 && (
-                    <span className="ml-2 text-[11px] px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300">{v.expiredCount} exp</span>
-                  )}
-                </td>
-                <td className="px-4 py-3">
-                  <span className={`text-xs px-2 py-0.5 rounded-full capitalize ${v.status === 'active' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/10 text-slate-300'}`}>
-                    {v.status}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="flex items-center justify-between text-xs text-slate-400">
-        <span>Page {data.page} of {data.totalPages}</span>
-        <div className="flex gap-2">
-          <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 disabled:opacity-40">Previous</button>
-          <button disabled={page >= data.totalPages} onClick={() => setPage((p) => p + 1)} className="px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 disabled:opacity-40">Next</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function DocumentsView() {
-  const [docs, setDocs] = useState<any[]>([]);
-  const [modules, setModules] = useState<any[]>([]);
-  const [vehicles, setVehicles] = useState<any[]>([]);
-  const [search, setSearch] = useState('');
-  const [expiry, setExpiry] = useState('');
-  const [uploading, setUploading] = useState(false);
-
-  const [title, setTitle] = useState('');
-  const [moduleId, setModuleId] = useState('');
-  const [vehicleId, setVehicleId] = useState('');
-  const [expirationDate, setExpirationDate] = useState('');
-  const [file, setFile] = useState<File | null>(null);
-
-  async function load() {
-    const [dRes, mRes, vRes] = await Promise.all([
-      api.documents({ search, expiry }),
-      api.modules(),
-      api.vehicles({ pageSize: 100 }),
-    ]);
-    setDocs(dRes.items || []);
-    setModules(mRes.items || []);
-    if (!moduleId && mRes.items?.length) setModuleId(mRes.items[0].id);
-    setVehicles(vRes.items || []);
-  }
-
-  useEffect(() => {
-    load().catch(() => {});
-  }, [search, expiry]);
-
-  async function handleUpload(e: React.FormEvent) {
-    e.preventDefault();
-    if (!file || !moduleId) return;
-    setUploading(true);
+    setLoading(true);
+    setError(null);
     try {
-      const fd = new FormData();
-      fd.append('file', file);
-      fd.append('title', title || file.name);
-      fd.append('serviceModuleId', moduleId);
-      if (vehicleId) fd.append('vehicleId', vehicleId);
-      if (expirationDate) fd.append('expirationDate', expirationDate);
-      await api.uploadDocument(fd);
-      setTitle('');
-      setFile(null);
-      setExpirationDate('');
-      await load();
+      const res = await controlApi.login({ email, password, totpCode: totpCode || undefined });
+      if (res.mfaRequired) {
+        setMfaNeeded(true);
+        return;
+      }
+      onLoggedIn(res.admin);
+    } catch (err: any) {
+      setError(err.message || 'Control Plane login failed');
     } finally {
-      setUploading(false);
+      setLoading(false);
     }
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-white">Document & Permit Vault</h1>
-        <p className="text-sm text-slate-400 mt-1">Encrypted inside your client&apos;s isolated Amazon S3 prefix and cached offline on driver devices.</p>
-      </div>
+    <div className="min-h-screen flex items-center justify-center p-4">
+      <div className="w-full max-w-md space-y-5">
+        <div className="text-center space-y-1.5">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-500/15 border border-purple-500/30 text-purple-300 text-xs font-semibold">
+            <ServerCog className="w-3.5 h-3.5" /> Internal Platform Control Plane
+          </div>
+          <h1 className="text-3xl font-extrabold text-white">
+            stoneBridge<span className="text-purple-400">One</span> Control
+          </h1>
+          <p className="text-xs text-slate-400">
+            Separate monitoring &amp; provisioning service. Client tenant credentials are rejected here.
+          </p>
+        </div>
 
-      <form onSubmit={handleUpload} className="card p-5 grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
-        <div className="md:col-span-2">
-          <label className="block text-xs text-slate-400 mb-1">Document Title</label>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="IRP Cab Card 2026" className="fc-input" />
-        </div>
-        <div>
-          <label className="block text-xs text-slate-400 mb-1">Service Type</label>
-          <select value={moduleId} onChange={(e) => setModuleId(e.target.value)} className="fc-input">
-            {modules.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </select>
-        </div>
-        <div>
-          <label className="block text-xs text-slate-400 mb-1">Truck (or Fleet)</label>
-          <select value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} className="fc-input">
-            <option value="">Fleet-Wide</option>
-            {vehicles.map((v) => <option key={v.id} value={v.id}>Unit #{v.unitNumber}</option>)}
-          </select>
-        </div>
-        <div>
-          <label className="block text-xs text-slate-400 mb-1">Expiration Date</label>
-          <input type="date" value={expirationDate} onChange={(e) => setExpirationDate(e.target.value)} className="fc-input" />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <input type="file" accept=".pdf,.png,.jpg,.jpeg" onChange={(e) => setFile(e.target.files?.[0] || null)} className="text-xs text-slate-400" required />
-          <button disabled={uploading} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 text-white px-3 py-2 text-sm font-semibold disabled:opacity-50">
-            <Upload className="w-4 h-4" /> {uploading ? 'Uploading...' : 'Upload'}
+        <form onSubmit={submit} className="card p-6 space-y-4">
+          {error && (
+            <div className="rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-200 px-3.5 py-2.5 text-xs">
+              {error}
+            </div>
+          )}
+          <div>
+            <label className="block text-xs text-slate-400 mb-1">Platform Operator Email</label>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="fc-input" required />
+          </div>
+          <div>
+            <label className="block text-xs text-slate-400 mb-1">Password</label>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••••••"
+              className="fc-input"
+              required
+            />
+          </div>
+          {mfaNeeded && (
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">6-Digit TOTP Code</label>
+              <input
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                maxLength={6}
+                placeholder="123456"
+                className="fc-input text-center font-mono tracking-widest"
+                required
+              />
+            </div>
+          )}
+          <button
+            disabled={loading}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 py-2.5 text-sm font-semibold text-white disabled:opacity-40"
+          >
+            <Lock className="w-4 h-4" /> {loading ? 'Authenticating...' : 'Enter Control Plane'}
           </button>
-        </div>
-      </form>
-
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search title, document #, or unit #..." className="fc-input pl-9" />
-        </div>
-        <select value={expiry} onChange={(e) => setExpiry(e.target.value)} className="fc-input sm:w-52">
-          <option value="">All Expiration States</option>
-          <option value="expired">Expired</option>
-          <option value="expiring_7">Expiring in 7 days</option>
-          <option value="expiring_30">Expiring in 30 days</option>
-          <option value="valid">Valid</option>
-        </select>
-      </div>
-
-      <div className="card overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="border-b border-white/10 text-[11px] uppercase tracking-wider text-slate-400">
-            <tr>
-              <th className="text-left px-4 py-3">Service</th>
-              <th className="text-left px-4 py-3">Title</th>
-              <th className="text-left px-4 py-3">Unit</th>
-              <th className="text-left px-4 py-3">Expires</th>
-              <th className="text-left px-4 py-3">Status</th>
-              <th className="text-right px-4 py-3">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-white/5">
-            {docs.map((d) => (
-              <tr key={d.id} className="hover:bg-white/5">
-                <td className="px-4 py-3">
-                  <span className="inline-flex items-center gap-2 text-xs font-medium text-slate-200">
-                    <span className="w-6 h-6 rounded-md text-white flex items-center justify-center" style={{ backgroundColor: d.serviceModuleColor || '#2563EB' }}>
-                      <DynamicIcon iconKey={d.serviceModuleIconKey || 'file-text'} className="w-3.5 h-3.5" />
-                    </span>
-                    {d.serviceModuleName}
-                  </span>
-                </td>
-                <td className="px-4 py-3 font-medium text-white">{d.title}</td>
-                <td className="px-4 py-3 text-slate-300">{d.unitNumber ? `#${d.unitNumber}` : 'Fleet-Wide'}</td>
-                <td className="px-4 py-3 text-slate-400">{d.expirationDate || '—'}</td>
-                <td className="px-4 py-3"><ExpiryBadge status={d.expiryStatus} days={d.daysUntilExpiry} /></td>
-                <td className="px-4 py-3 text-right space-x-1">
-                  {d.downloadUrl && (
-                    <a href={d.downloadUrl} target="_blank" rel="noreferrer" className="inline-flex p-1.5 rounded-lg hover:bg-white/10 text-cyan-400">
-                      <ExternalLink className="w-4 h-4" />
-                    </a>
-                  )}
-                  <button onClick={() => api.deleteDocument(d.id).then(load)} className="inline-flex p-1.5 rounded-lg hover:bg-rose-500/15 text-slate-500 hover:text-rose-400">
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        </form>
       </div>
     </div>
   );
 }
-
-function SettingsView() {
-  const [health, setHealth] = useState<any>(null);
-  const [auth, setAuth] = useState<any>(null);
-
-  useEffect(() => {
-    api.health().then(setHealth).catch(() => {});
-    api.authProviders().then(setAuth).catch(() => {});
-  }, []);
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-white">Cloud Services & SSO Health</h1>
-        <p className="text-sm text-slate-400 mt-1">Real-time status across all microservices and AWS Cognito / OIDC providers.</p>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {health?.services &&
-          Object.entries(health.services).map(([name, info]: [string, any]) => (
-            <div key={name} className="card p-4 flex items-center justify-between">
-              <div>
-                <div className="font-semibold text-sm text-white capitalize">{name}-service</div>
-                <div className="text-xs text-slate-400 font-mono">{info.url}</div>
-              </div>
-              <span className={`text-xs px-2.5 py-0.5 rounded-full font-medium ${info.status === 'up' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'}`}>
-                {info.status}
-              </span>
-            </div>
-          ))}
-      </div>
-
-      <div className="card p-6 space-y-3">
-        <h2 className="font-semibold text-white flex items-center gap-2">
-          <ShieldCheck className="w-5 h-5 text-cyan-400" />
-          SSO Identity Providers (Amazon Cognito / OIDC)
-        </h2>
-        <div className="text-xs text-slate-400">Auth Mode: <strong className="text-cyan-300 uppercase">{auth?.mode || 'dev'}</strong></div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {(auth?.providers || []).map((p: any) => (
-            <div key={p.id} className="rounded-xl border border-white/10 bg-white/5 p-4">
-              <div className="font-medium text-sm text-white">{p.label}</div>
-              <div className="text-xs mt-1 text-emerald-400">{p.enabled ? 'Enabled' : 'Not configured'}</div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-const NAV_ITEMS: { id: Tab; label: string; group: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'dashboard', label: 'Command Center', group: 'core', icon: LayoutDashboard },
-  { id: 'vehicles', label: 'Fleet (1,000+)', group: 'permit', icon: Truck },
-  { id: 'documents', label: 'Permit Vault', group: 'permit', icon: FileText },
-  { id: 'services', label: 'Services & Icons', group: 'permit', icon: Puzzle },
-  { id: 'reminders', label: 'Expiry Alerts', group: 'permit', icon: Bell },
-  { id: 'trips', label: 'Trips, BOL & Pay', group: 'tms', icon: Route },
-  { id: 'ops', label: 'Tenants, S3 & Jenkins', group: 'ops', icon: ServerCog },
-  { id: 'settings', label: 'Cloud & SSO', group: 'ops', icon: Cloud },
-];
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>('dashboard');
-  const [tenants, setTenants] = useState<any[]>([]);
-  const [activeTenant, setActiveTenant] = useState<string>(getActiveTenantSlug());
+  const [admin, setAdmin] = useState<any>(null);
+  const [checking, setChecking] = useState(true);
+  const [tab, setTab] = useState<Tab>('monitor');
 
-  function refreshTenants() {
-    api.tenants().then((res) => {
-      const list = res.items || [];
-      setTenants(list);
-      if (!activeTenant && list[0]) {
-        setActiveTenant(list[0].slug);
-        setActiveTenantSlug(list[0].slug);
-      }
-    }).catch(() => {});
+  const [monitor, setMonitor] = useState<any>(null);
+  const [tenants, setTenants] = useState<any[]>([]);
+  const [events, setEvents] = useState<any[]>([]);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  // Provision new isolated client
+  const [newName, setNewName] = useState('');
+  const [newDomain, setNewDomain] = useState('');
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [newQuota, setNewQuota] = useState(100);
+  const [enablePV, setEnablePV] = useState(false);
+  const [enableDB, setEnableDB] = useState(true);
+
+  // Geofence global tuning
+  const [geoRadius, setGeoRadius] = useState(0.5);
+  const [geoDwell, setGeoDwell] = useState(5);
+  const [geoDebounce, setGeoDebounce] = useState(3);
+  const [geoBattery, setGeoBattery] = useState('balanced');
+
+  async function loadAll() {
+    const [mRes, tRes, eRes] = await Promise.all([
+      controlApi.monitorStacks().catch(() => null),
+      controlApi.tenants().catch(() => ({ items: [] })),
+      controlApi.opsEvents().catch(() => ({ items: [] })),
+    ]);
+    setMonitor(mRes);
+    const list = tRes.items || [];
+    setTenants(list);
+    setEvents(eRes.items || []);
+    if (list[0]) {
+      setGeoRadius(list[0].geofenceRadiusMiles);
+      setGeoDwell(list[0].geofenceDwellMinutes);
+      setGeoDebounce(list[0].geofenceCheckoutDebounceMinutes);
+      setGeoBattery(list[0].geofenceBatteryMode);
+    }
   }
 
   useEffect(() => {
-    refreshTenants();
+    controlApi
+      .me()
+      .then((res) => {
+        setAdmin(res.admin);
+        return loadAll();
+      })
+      .catch(() => setAdmin(null))
+      .finally(() => setChecking(false));
   }, []);
 
-  function switchTenant(slug: string) {
-    setActiveTenant(slug);
-    setActiveTenantSlug(slug);
+  async function provisionClient(e: React.FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    try {
+      const res = await controlApi.createTenant({
+        name: newName,
+        customDomain: newDomain || undefined,
+        s3QuotaGb: Number(newQuota),
+        serviceTier: 'dedicated',
+        enablePermitVault: enablePV,
+        enableDropBridge: enableDB,
+        adminEmail: newAdminEmail || undefined,
+        adminPassword: newAdminPassword || undefined,
+      });
+      setNewName('');
+      setNewDomain('');
+      setNewAdminEmail('');
+      setNewAdminPassword('');
+      setMsg(
+        `Provisioned isolated client stack "${res.tenant.containerProject}" (${res.tenant.portalDomain})! Run Jenkins job sb1-tenant-provision to spin up dedicated containers.`,
+      );
+      await loadAll();
+    } catch (err: any) {
+      setMsg(`Provisioning error: ${err.message}`);
+    }
+  }
+
+  async function toggleApp(t: any, app: 'permitVault' | 'dropBridge', currentlyActive: boolean) {
+    const nextStatus = currentlyActive ? 'inactive' : 'active';
+    await controlApi.updateEntitlements(t.slug, {
+      [app]: nextStatus,
+      deploymentMode: 'dedicated_container',
+    });
+    setMsg(
+      `Updated ${t.name}: ${app === 'permitVault' ? 'Permit Vault' : 'Drop Bridge'} is now ${nextStatus.toUpperCase()} (Gateway cache flushed immediately).`,
+    );
+    await loadAll();
+  }
+
+  async function saveGeofence() {
+    await controlApi.updateGeofence('all', {
+      geofenceRadiusMiles: Number(geoRadius),
+      geofenceDwellMinutes: Number(geoDwell),
+      geofenceCheckoutDebounceMinutes: Number(geoDebounce),
+      geofenceBatteryMode: geoBattery,
+    });
+    setMsg(`Updated Drop Bridge geofence globally (${geoRadius} mi / ${geoDwell} min dwell).`);
+    await loadAll();
+  }
+
+  async function signOut() {
+    await controlApi.logout().catch(() => {});
+    setAdmin(null);
+  }
+
+  if (checking) {
+    return <div className="min-h-screen flex items-center justify-center text-sm text-slate-400">Loading stoneBridgeOne Control...</div>;
+  }
+
+  if (!admin) {
+    return (
+      <ControlLogin
+        onLoggedIn={(a) => {
+          setAdmin(a);
+          loadAll();
+        }}
+      />
+    );
   }
 
   return (
     <div className="min-h-screen flex">
-      <aside className="w-68 bg-[#060A13]/95 border-r border-white/10 text-slate-200 hidden md:flex flex-col p-4 shrink-0">
-        <div className="flex items-center gap-3 px-2 py-3 mb-4">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-cyan-400 flex items-center justify-center font-black text-white shadow-lg shadow-cyan-500/25">
-            FC
+      {/* Control Plane Sidebar */}
+      <aside className="w-64 bg-[#060A13]/95 border-r border-white/10 hidden md:flex flex-col p-4 shrink-0">
+        <div className="flex items-center gap-3 px-2 py-3 mb-5">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center font-black text-white shadow-lg shadow-purple-500/25">
+            CTL
           </div>
           <div>
-            <div className="font-bold text-white leading-tight tracking-tight">Fleet Core</div>
-            <div className="text-[10px] uppercase tracking-[0.18em] text-cyan-400">V2 Cloud OS</div>
+            <div className="font-bold text-white leading-tight text-sm">stoneBridgeOne</div>
+            <div className="text-[10px] uppercase tracking-[0.18em] text-purple-400">Control Plane</div>
           </div>
-        </div>
-
-        {/* Multi-Tenant Fleet Switcher */}
-        <div className="rounded-xl bg-white/5 border border-white/10 p-2.5 mb-4">
-          <div className="text-[10px] uppercase tracking-wider text-slate-400 flex items-center gap-1 mb-1">
-            <Building2 className="w-3 h-3 text-cyan-400" /> Active Client Fleet
-          </div>
-          <select
-            value={activeTenant}
-            onChange={(e) => switchTenant(e.target.value)}
-            className="w-full bg-transparent text-xs font-semibold text-white focus:outline-none cursor-pointer"
-          >
-            {tenants.map((t) => (
-              <option key={t.id} value={t.slug} className="bg-[#0E1525] text-white">
-                {t.name}
-              </option>
-            ))}
-            {tenants.length === 0 && <option className="bg-[#0E1525]">Fleet Core Express</option>}
-          </select>
         </div>
 
         <nav className="space-y-1 flex-1">
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
+          {(
+            [
+              ['monitor', 'Service & Stack Monitor', Activity],
+              ['tenants', 'Clients & App Activation', Building2],
+              ['jenkins', 'Jenkins & Audit Log', Terminal],
+            ] as const
+          ).map(([id, label, Icon]) => (
             <button
               key={id}
               onClick={() => setTab(id)}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${
                 tab === id
-                  ? 'bg-gradient-to-r from-blue-600/90 to-cyan-600/80 text-white shadow-lg shadow-blue-600/20'
+                  ? 'bg-gradient-to-r from-purple-600/90 to-blue-600/80 text-white shadow-lg'
                   : 'text-slate-400 hover:bg-white/5 hover:text-white'
               }`}
             >
-              <Icon className="w-4 h-4" />
-              {label}
+              <Icon className="w-4 h-4" /> {label}
             </button>
           ))}
         </nav>
 
-        <div className="rounded-xl bg-white/5 border border-white/10 p-3 text-[11px] text-slate-400">
-          <div className="flex items-center gap-1.5 text-emerald-400 font-medium">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" /> Cloud Stack Online
-          </div>
-          <div className="mt-1">S3 Prefixes • Jenkins • Geofence</div>
+        <div className="rounded-xl bg-white/5 border border-white/10 p-3 space-y-2 text-xs">
+          <div className="text-white font-semibold truncate">{admin.fullName}</div>
+          <div className="text-[11px] text-purple-300 capitalize">{admin.role.replace(/_/g, ' ')}</div>
+          <button
+            onClick={signOut}
+            className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-white/5 hover:bg-rose-500/15 text-slate-300 hover:text-rose-300 transition"
+          >
+            <LogOut className="w-3.5 h-3.5" /> Sign Out
+          </button>
         </div>
       </aside>
 
-      <main className="flex-1 p-5 sm:p-8 max-w-[1440px] mx-auto w-full">
-        {tab === 'dashboard' && <DashboardView onNavigate={setTab} />}
-        {tab === 'vehicles' && <VehiclesView />}
-        {tab === 'documents' && <DocumentsView />}
-        {tab === 'services' && <ServicesIconsPage />}
-        {tab === 'reminders' && <RemindersPage />}
-        {tab === 'trips' && <TripsBolPage tenantKey={activeTenant} />}
-        {tab === 'ops' && <OpsTenantsPage onTenantsChanged={refreshTenants} />}
-        {tab === 'settings' && <SettingsView />}
+      <main className="flex-1 p-5 sm:p-8 max-w-[1440px] mx-auto w-full space-y-6">
+        {msg && (
+          <div className="rounded-xl bg-purple-500/15 border border-purple-500/30 text-purple-200 px-4 py-3 text-xs">
+            {msg}
+          </div>
+        )}
+
+        {/* TAB 1: LIVE SERVICE & PER-CLIENT CONTAINER MONITOR */}
+        {tab === 'monitor' && (
+          <div className="space-y-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-[11px] uppercase tracking-[0.2em] text-purple-400 font-semibold">Live Telemetry</div>
+                <h1 className="text-2xl font-bold text-white mt-0.5">Core Services &amp; Isolated Client Stacks</h1>
+                <p className="text-xs text-slate-400 mt-1">
+                  Each client runs in their own isolated container project so one failure never cascades to another client.
+                </p>
+              </div>
+              <button
+                onClick={loadAll}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-white"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Refresh Probes
+              </button>
+            </div>
+
+            {/* Core Microservices Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              {monitor?.corePlatform?.services &&
+                Object.entries(monitor.corePlatform.services).map(([name, info]: [string, any]) => (
+                  <div key={name} className="card p-4 flex items-center justify-between">
+                    <div>
+                      <div className="font-semibold text-sm text-white capitalize">{name}-service</div>
+                      <div className="text-[11px] font-mono text-slate-400 truncate max-w-[170px]">{info.url}</div>
+                    </div>
+                    <span
+                      className={`inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-full font-medium ${
+                        info.status === 'up' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'
+                      }`}
+                    >
+                      {info.status === 'up' ? <CheckCircle2 className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
+                      {info.status}
+                    </span>
+                  </div>
+                ))}
+            </div>
+
+            {/* Per-Client Isolated Container Stacks */}
+            <div className="space-y-3">
+              <h2 className="text-sm font-semibold text-white uppercase tracking-wider">
+                Per-Client Isolated Container Stacks ({monitor?.clientStacks?.length || 0})
+              </h2>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {(monitor?.clientStacks || []).map((st: any) => (
+                  <div key={st.id} className="card p-5 space-y-3">
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <div className="font-bold text-white">{st.name}</div>
+                        <div className="text-xs font-mono text-sky-400">{st.portalDomain}</div>
+                        <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+                          Project: {st.containerProject} • Network: {st.containerNetwork}
+                        </div>
+                      </div>
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] bg-emerald-500/15 text-emerald-300 capitalize">
+                        {st.status}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {(st.entitlements || []).map((e: any) => (
+                        <span
+                          key={e.appKey}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold ${
+                            e.status === 'active'
+                              ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                              : 'bg-white/5 text-slate-500 border border-white/10'
+                          }`}
+                        >
+                          {e.appKey === 'permit_vault' ? <ShieldCheck className="w-3.5 h-3.5" /> : <Route className="w-3.5 h-3.5" />}
+                          {e.appKey === 'permit_vault' ? 'Permit Vault' : 'Drop Bridge'}: {e.status}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="text-xs text-slate-400 flex items-center justify-between pt-2 border-t border-white/10">
+                      <span>
+                        {st.memoryLimitMb} MB RAM • {st.cpuLimitMillicores}m CPU
+                      </span>
+                      <span>
+                        S3: {(st.s3UsedBytes / (1024 * 1024)).toFixed(1)} MB / {st.s3QuotaGb} GB
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: CLIENTS, CUSTOM DOMAINS & PER-APP ACTIVATION */}
+        {tab === 'tenants' && (
+          <div className="space-y-6">
+            <div>
+              <h1 className="text-2xl font-bold text-white">Clients, Custom Domains &amp; Service Activation</h1>
+              <p className="text-xs text-slate-400 mt-1">
+                Provision isolated client workspaces and toggle Permit Vault or Drop Bridge independently (mirrored by Jenkins `sb1-tenant-provision`).
+              </p>
+            </div>
+
+            <form onSubmit={provisionClient} className="card p-5 space-y-4">
+              <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                <Plus className="w-4 h-4 text-purple-400" /> Provision New Isolated Client
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Client Name (e.g. Summit Haulers)" className="fc-input" required />
+                <input value={newDomain} onChange={(e) => setNewDomain(e.target.value)} placeholder="Custom Domain (portal.summit.com)" className="fc-input" />
+                <input type="email" value={newAdminEmail} onChange={(e) => setNewAdminEmail(e.target.value)} placeholder="Initial Org Admin Email" className="fc-input" />
+                <input type="password" value={newAdminPassword} onChange={(e) => setNewAdminPassword(e.target.value)} placeholder="Initial Admin Password (10+)" className="fc-input" />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+                <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={enablePV} onChange={(e) => setEnablePV(e.target.checked)} />
+                    Activate <strong className="text-emerald-400">Permit Vault</strong>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={enableDB} onChange={(e) => setEnableDB(e.target.checked)} />
+                    Activate <strong className="text-sky-400">Drop Bridge</strong>
+                  </label>
+                  <div className="inline-flex items-center gap-2">
+                    <span>S3 Quota (GB):</span>
+                    <input type="number" value={newQuota} onChange={(e) => setNewQuota(Number(e.target.value))} className="fc-input w-24" />
+                  </div>
+                </div>
+                <button className="rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 text-white px-5 py-2 text-xs font-semibold">
+                  Provision Client Space
+                </button>
+              </div>
+            </form>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {tenants.map((t) => (
+                <div key={t.id} className="card p-5 space-y-4">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="font-bold text-white">{t.name}</div>
+                      <div className="text-xs font-mono text-sky-400 flex items-center gap-1 mt-0.5">
+                        <Globe className="w-3.5 h-3.5" /> {t.portalDomain || `${t.slug}.stonebridgeone.local`}
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-500">{t.s3Prefix} • Stack: {t.containerProject}</div>
+                    </div>
+                    <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 capitalize">
+                      {t.serviceTier}
+                    </span>
+                  </div>
+
+                  {/* LIVE PER-CLIENT APP ACTIVATION TOGGLES */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      onClick={() => toggleApp(t, 'permitVault', t.enablePermitVault)}
+                      className={`p-3 rounded-xl border text-left transition ${
+                        t.enablePermitVault
+                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                          : 'bg-white/5 border-white/10 text-slate-400 hover:border-white/25'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-xs font-bold">
+                        <span className="inline-flex items-center gap-1.5">
+                          <ShieldCheck className="w-4 h-4" /> Permit Vault
+                        </span>
+                        <span>{t.enablePermitVault ? 'ON' : 'OFF'}</span>
+                      </div>
+                      <div className="text-[10px] mt-1 opacity-80">Click to activate/deactivate</div>
+                    </button>
+
+                    <button
+                      onClick={() => toggleApp(t, 'dropBridge', t.enableDropBridge)}
+                      className={`p-3 rounded-xl border text-left transition ${
+                        t.enableDropBridge
+                          ? 'bg-sky-500/15 border-sky-500/40 text-sky-200'
+                          : 'bg-white/5 border-white/10 text-slate-400 hover:border-white/25'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-xs font-bold">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Route className="w-4 h-4" /> Drop Bridge
+                        </span>
+                        <span>{t.enableDropBridge ? 'ON' : 'OFF'}</span>
+                      </div>
+                      <div className="text-[10px] mt-1 opacity-80">Click to activate/deactivate</div>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs text-slate-400 pt-2 border-t border-white/10">
+                    <span className="inline-flex items-center gap-1">
+                      <Cpu className="w-3.5 h-3.5 text-purple-400" /> {t.memoryLimitMb} MB • {t.cpuLimitMillicores}m
+                    </span>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => controlApi.upgradeS3Quota(t.slug, t.s3QuotaGb + 100).then(loadAll)}
+                        className="px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-300 hover:bg-sky-500/25 font-medium inline-flex items-center gap-1"
+                      >
+                        <HardDrive className="w-3 h-3" /> +100 GB S3
+                      </button>
+                      <button
+                        onClick={() =>
+                          controlApi
+                            .scaleResources(t.slug, {
+                              memoryLimitMb: t.memoryLimitMb + 1024,
+                              cpuLimitMillicores: t.cpuLimitMillicores + 500,
+                              serviceTier: 'dedicated',
+                            })
+                            .then(loadAll)
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-purple-500/15 text-purple-300 hover:bg-purple-500/25 font-medium"
+                      >
+                        +1 GB RAM
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: JENKINS PIPELINES, GEOFENCE & IMMUTABLE AUDIT LOG */}
+        {tab === 'jenkins' && (
+          <div className="space-y-6">
+            <div>
+              <h1 className="text-2xl font-bold text-white">Jenkins Service Activation &amp; Ops Audit</h1>
+              <p className="text-xs text-slate-400 mt-1">
+                All pipelines authenticate using HMAC-SHA256 (`X-SB-Timestamp` + `X-SB-Signature`) and deploy isolated per-client containers.
+              </p>
+            </div>
+
+            <div className="card p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <Radio className="w-4 h-4 text-sky-400" /> Drop Bridge Geofence Tuning (Global Default)
+                </h2>
+                <button
+                  onClick={saveGeofence}
+                  className="rounded-xl bg-sky-500/20 border border-sky-500/30 text-sky-200 px-3.5 py-1.5 text-xs font-semibold"
+                >
+                  Apply Live
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="text-xs text-slate-400">Radius (mi)</label>
+                  <input type="number" step="0.1" value={geoRadius} onChange={(e) => setGeoRadius(Number(e.target.value))} className="fc-input" />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400">Dwell Wait (min)</label>
+                  <input type="number" value={geoDwell} onChange={(e) => setGeoDwell(Number(e.target.value))} className="fc-input" />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400">Checkout Debounce (min)</label>
+                  <input type="number" value={geoDebounce} onChange={(e) => setGeoDebounce(Number(e.target.value))} className="fc-input" />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400">Battery Mode</label>
+                  <select value={geoBattery} onChange={(e) => setGeoBattery(e.target.value)} className="fc-input">
+                    <option value="low_power">Low Power</option>
+                    <option value="balanced">Balanced</option>
+                    <option value="high_accuracy">High Accuracy</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+              <div className="card p-5 space-y-3">
+                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <Terminal className="w-4 h-4 text-purple-400" /> Jenkins Pipelines (`infra/jenkins/`)
+                </h2>
+                {JENKINS_PIPELINES.map((j) => (
+                  <div key={j.name} className="rounded-xl bg-white/5 border border-white/10 p-3">
+                    <div className="font-mono text-xs font-semibold text-purple-300">{j.name}</div>
+                    <div className="text-[11px] font-mono text-slate-500">{j.file}</div>
+                    <div className="text-xs text-slate-300 mt-1">{j.desc}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="card p-5 space-y-3">
+                <h2 className="text-sm font-semibold text-white">Immutable Control Plane &amp; Jenkins Audit Log</h2>
+                <div className="space-y-2 max-h-96 overflow-y-auto">
+                  {events.length === 0 ? (
+                    <div className="text-xs text-slate-400 text-center py-8">No ops events recorded yet.</div>
+                  ) : (
+                    events.map((ev) => (
+                      <div key={ev.id} className="rounded-xl bg-white/5 p-3 text-xs flex items-center justify-between">
+                        <div>
+                          <span className="font-mono text-sky-300">{ev.action}</span> →{' '}
+                          <span className="text-white font-semibold">{ev.target}</span>
+                          <div className="text-[11px] text-slate-400">
+                            via {ev.source} • {ev.triggeredBy}
+                          </div>
+                        </div>
+                        <span className="text-[11px] text-slate-500">
+                          {new Date(ev.createdAt).toLocaleTimeString()}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </main>
     </div>
   );

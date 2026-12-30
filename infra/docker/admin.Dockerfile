@@ -4,6 +4,7 @@ WORKDIR /app
 COPY package.json tsconfig.base.json ./
 COPY packages/shared/package.json ./packages/shared/
 COPY apps/admin-portal/package.json ./apps/admin-portal/
+COPY apps/client-portal/package.json ./apps/client-portal/
 
 RUN npm install --workspace=@fleet-core/admin-portal --workspace=@fleet-core/shared --include-workspace-root
 

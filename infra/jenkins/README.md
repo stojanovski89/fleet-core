@@ -1,16 +1,16 @@
-# Fleet Core — Jenkins Automation & Ops Jobs
+# stoneBridgeOne — Jenkins Per-Client Provisioning & Ops Pipelines
 
-All 5 parameterized pipelines live here and talk straight to `ops-service` via the API Gateway (`http://gateway:8080` in Docker Compose or your AWS ALB URL in production):
+All pipelines live in `infra/jenkins/`, pass parameters strictly through `withEnv` (zero shell injection), and authenticate to `stoneBridgeOne Control` (`ops-service`) using **HMAC-SHA256** (`X-SB-Timestamp` + `X-SB-Signature`) backed by Jenkins credential ID **`sb1-ops-hmac-secret`**.
 
-1. **`Jenkinsfile.monitor`** — Health, container CPU/RAM/disk, and per-tenant S3 quota monitor (runs every 15 min).
-2. **`Jenkinsfile.service-control`** — Start / stop / restart / status for any individual microservice (or all) per tenant stack.
-3. **`Jenkinsfile.scale-resources`** — Increase `MEMORY_LIMIT_MB`, `CPU_LIMIT_MILLICORES`, `REPLICAS`, `RDS_INSTANCE_CLASS`, and `RDS_STORAGE_GB` (with Terraform plan support for AWS).
-4. **`Jenkinsfile.s3-upgrade`** — Upgrade a client's isolated S3 prefix quota (`NEW_S3_QUOTA_GB`), storage class (`INTELLIGENT_TIERING`), and trigger live usage recalculation.
-5. **`Jenkinsfile.geofence-config`** — Reconfigure `GEOFENCE_RADIUS_MILES` (default `0.5`), `DWELL_WAIT_MINUTES` (default `5`), `CHECKOUT_DEBOUNCE_MINUTES` (default `3`), and `BATTERY_MODE` (`balanced` / `low_power` / `high_accuracy`) live without rebuilding the Android APK.
+| Pipeline | File | Purpose |
+|---|---|---|
+| **`sb1-tenant-provision`** | `Jenkinsfile.tenant-provision` | Spins up isolated per-client container stacks (`sb1-<slug>`) with **ONLY** the apps bought (`--profile drop-bridge` and/or `--profile permit-vault`) and syncs live entitlements |
+| **`sb1-monitor`** | `Jenkinsfile.monitor` | Checks core + per-client container stack health, CPU/RAM/disk & S3 quotas every 15m |
+| **`sb1-service-control`** | `Jenkinsfile.service-control` | Start / stop / restart an individual client's isolated stack without affecting other clients |
+| **`sb1-scale-resources`** | `Jenkinsfile.scale-resources` | Resize `MEMORY_LIMIT_MB`, `CPU_LIMIT_MILLICORES`, replicas & AWS RDS sizing via Terraform |
+| **`sb1-s3-upgrade`** | `Jenkinsfile.s3-upgrade` | Upgrade a client's isolated S3 prefix quota (`GB`) & recalculate live byte usage |
+| **`sb1-geofence-config`** | `Jenkinsfile.geofence-config` | Reconfigure Drop Bridge geofence radius, pass-by dwell wait, checkout debounce & battery mode live |
 
-## Optional Local Jenkins Container
-Start Jenkins alongside Fleet Core using the `ops` Docker Compose profile:
-```bash
-docker compose --profile ops up -d jenkins
-```
-Then open `http://localhost:8090` and create Pipeline jobs pointing to `infra/jenkins/Jenkinsfile.*`.
+## Example: Activate Permit Vault Later for a Drop-Bridge-Only Client
+1. Day 1: Run `sb1-tenant-provision` with `TENANT_SLUG=apex-freight`, `ENABLE_DROP_BRIDGE=true`, `ENABLE_PERMIT_VAULT=false`.
+2. Day 90: Re-run `sb1-tenant-provision` with `ENABLE_PERMIT_VAULT=true` — Jenkins spins up `apex-freight`'s isolated `Permit Vault` containers, auto-bootstraps default credential modules, flushes the Gateway cache, and unlocks **Permit Vault** in the client's portal and Android app with zero downtime.
